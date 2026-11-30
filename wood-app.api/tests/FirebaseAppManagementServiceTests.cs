@@ -885,7 +885,7 @@ namespace ms.webapp.api.acya.tests
                 .ToList();
 
             Assert.NotEmpty(authAttributes);
-            Assert.Contains(authAttributes, a => a.Policy == "RequireAdminRole");
+            Assert.Contains(authAttributes, a => a.Policy == "RequirePlatformAdmin");
 
             // Verify GetAllFirebaseApps action routing
             var method = controllerType.GetMethod(nameof(AdminMobileFirebaseController.GetAllFirebaseApps));

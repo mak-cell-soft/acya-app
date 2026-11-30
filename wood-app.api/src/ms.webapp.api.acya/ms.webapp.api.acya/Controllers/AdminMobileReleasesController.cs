@@ -29,7 +29,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Lists all mobile releases across all tenants or filtered by tenantId.
         /// </summary>
         [HttpGet]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<IEnumerable<MobileReleaseDto>>> GetAllReleases([FromQuery] string? tenantId)
         {
             var releases = await _buildService.GetAllReleasesAsync(tenantId);
@@ -40,7 +40,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Retrieves the current published release(s) across all tenants or for a specific tenant.
         /// </summary>
         [HttpGet("current")]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<IEnumerable<MobileReleaseDto>>> GetCurrentReleases([FromQuery] string? tenantId)
         {
             if (!string.IsNullOrWhiteSpace(tenantId))
@@ -58,7 +58,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Retrieves release details by ID.
         /// </summary>
         [HttpGet("{id:int}")]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<MobileReleaseDto>> GetRelease(int id)
         {
             var releases = await _buildService.GetAllReleasesAsync();
@@ -77,7 +77,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Lists authorized users for a specific tenant for mobile app distribution.
         /// </summary>
         [HttpGet("tenants/{tenantId}/users")]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<IEnumerable<MobileTenantUserDto>>> GetTenantUsers(string tenantId)
         {
             if (string.IsNullOrWhiteSpace(tenantId))
@@ -93,7 +93,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Sends mobile application download email invitation to an authorized tenant user.
         /// </summary>
         [HttpPost("send")]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<SendMobileAppResultDto>> SendMobileApp([FromBody] SendMobileAppDto dto)
         {
             if (dto == null || string.IsNullOrWhiteSpace(dto.TenantId) || dto.UserId <= 0)

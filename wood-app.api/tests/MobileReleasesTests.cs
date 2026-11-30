@@ -2112,13 +2112,13 @@ namespace ms.webapp.api.acya.tests
         [Fact]
         public void PublishBuild_HasRequireAdminRolePolicyAttribute()
         {
-            // Assert: Verify controller method has [Authorize(Policy = "RequireAdminRole")]
+            // Assert: Verify controller method has [Authorize(Policy = "RequirePlatformAdmin")]
             var method = typeof(AdminMobileBuildsController).GetMethod("PublishBuild");
             Assert.NotNull(method);
 
             var authAttr = Attribute.GetCustomAttribute(method!, typeof(AuthorizeAttribute)) as AuthorizeAttribute;
             Assert.NotNull(authAttr);
-            Assert.Equal("RequireAdminRole", authAttr!.Policy);
+            Assert.Equal("RequirePlatformAdmin", authAttr!.Policy);
         }
 
         [Fact]
@@ -4139,7 +4139,7 @@ namespace ms.webapp.api.acya.tests
 
             var authorizeAttr = method.GetCustomAttributes(typeof(AuthorizeAttribute), false).FirstOrDefault() as AuthorizeAttribute;
             Assert.NotNull(authorizeAttr);
-            Assert.Equal("RequireAdminRole", authorizeAttr.Policy);
+            Assert.Equal("RequirePlatformAdmin", authorizeAttr.Policy);
 
             var httpGetAttr = method.GetCustomAttributes(typeof(HttpGetAttribute), false).FirstOrDefault() as HttpGetAttribute;
             Assert.NotNull(httpGetAttr);

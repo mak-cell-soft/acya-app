@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,7 @@ namespace brandpulse.api.Controllers.Authentication
       _logger = logger;
     }
 
+    [AllowAnonymous]
     [HttpGet("HealthCheck")]
     public async Task<IActionResult> GetHealthCheck(CancellationToken cancellationToken = default)
     {

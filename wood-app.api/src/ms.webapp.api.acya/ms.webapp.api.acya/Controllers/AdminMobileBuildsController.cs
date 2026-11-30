@@ -40,7 +40,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Initiates a new mobile build record for a specific tenant and dispatches GitHub Actions workflow.
         /// </summary>
         [HttpPost]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<MobileBuildDto>> CreateBuild([FromBody] CreateMobileBuildDto dto)
         {
             if (!ModelState.IsValid)
@@ -98,7 +98,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Accessible by Admins or CI worker.
         /// </summary>
         [HttpGet("next-version")]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<NextMobileVersionDto>> GetNextVersion(
             [FromQuery] string tenantId,
             CancellationToken cancellationToken)
@@ -123,7 +123,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Lists mobile builds across tenants with optional filtering.
         /// </summary>
         [HttpGet]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<IEnumerable<MobileBuildDto>>> GetBuilds(
             [FromQuery] string? tenantId,
             [FromQuery] string? status,
@@ -139,6 +139,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Accessible by Admins or CI worker.
         /// </summary>
         [HttpGet("{id:int}")]
+        [AllowAnonymous]
         [AuthorizeAdminOrCiToken]
         public async Task<ActionResult<MobileBuildDto>> GetBuild(int id)
         {
@@ -156,6 +157,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Accessible by Admins or CI worker.
         /// </summary>
         [HttpGet("{id:int}/config")]
+        [AllowAnonymous]
         [AuthorizeAdminOrCiToken]
         public async Task<ActionResult<MobileTenantConfigDto>> GetBuildConfig(int id)
         {
@@ -179,6 +181,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Accessible by Admins or CI worker.
         /// </summary>
         [HttpPatch("{id:int}/status")]
+        [AllowAnonymous]
         [AuthorizeAdminOrCiToken]
         public async Task<ActionResult<MobileBuildDto>> UpdateBuildStatus(int id, [FromBody] UpdateMobileBuildStatusDto dto)
         {
@@ -212,6 +215,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Accessible by Admins or CI worker.
         /// </summary>
         [HttpPost("{id:int}/artifact")]
+        [AllowAnonymous]
         [AuthorizeAdminOrCiToken]
         [RequestSizeLimit(104_857_600)]
         [RequestFormLimits(MultipartBodyLengthLimit = 104_857_600)]
@@ -247,7 +251,7 @@ namespace ms.webapp.api.acya.Controllers
         /// Demotes any previous current release atomically.
         /// </summary>
         [HttpPost("{id:int}/publish")]
-        [Authorize(Policy = "RequireAdminRole")]
+        [Authorize(Policy = "RequirePlatformAdmin")]
         public async Task<ActionResult<MobileReleaseDto>> PublishBuild(int id)
         {
             var adminUser = ResolveOperatorIdentity(User);

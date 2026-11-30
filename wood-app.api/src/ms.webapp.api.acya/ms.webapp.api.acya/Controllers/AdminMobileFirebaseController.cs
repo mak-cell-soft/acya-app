@@ -13,7 +13,7 @@ namespace ms.webapp.api.acya.Controllers
 {
     [ApiController]
     [Route("api/admin/mobile")]
-    [Authorize(Policy = "RequireAdminRole")]
+    [Authorize(Policy = "RequirePlatformAdmin")]
     public class AdminMobileFirebaseController : BaseApiController
     {
         private readonly IFirebaseAppManagementService _firebaseService;
