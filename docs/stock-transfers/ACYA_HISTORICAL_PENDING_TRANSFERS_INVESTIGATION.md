@@ -11,7 +11,7 @@
 
 Historical inter-site stock transfers that remain in `Pending` (`Status = 1`) for more than **1 calendar month (~30 days)** disappear from the **Stock & Logistique → Transferts Logistiques** register (`/stock?tab=transfers`), while remaining visible in the receiving site's **Notification Panel** (`Tableau des Alertes → Expéditions Inter-Sites En Transit`).
 
-- **Exact Root Cause:** A hardcoded backend date filter in [`StockRepository.GetStockTransfersInfos`](wood-app.api/src/ms.webapp.api.acya.infrastructure/Repositories/StockRepository.cs#L414-L428):
+- **Exact Root Cause:** A hardcoded backend date filter in [`StockRepository.GetStockTransfersInfos`](../../wood-app.api/src/ms.webapp.api.acya.infrastructure/Repositories/StockRepository.cs#L414-L428):
   ```csharp
   var lastMonth = DateTime.Now.AddMonths(-1);
   ...
