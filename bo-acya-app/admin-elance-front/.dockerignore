@@ -1,0 +1,26 @@
+# Dependencies & build output
+node_modules
+.next
+out
+build
+
+# Git & IDE
+.git
+.gitignore
+.vscode
+.idea
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & caches
+*.log
+npm-debug.log*
+.eslintcache
+*.tsbuildinfo
+
+# Docs & tests
+*.md
+coverage

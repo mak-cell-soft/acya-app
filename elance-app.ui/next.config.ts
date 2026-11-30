@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 // root and causes CSS @import "tailwindcss" to be resolved from the monorepo root
 // (acya-app) instead of this project's node_modules (elance-app.ui/node_modules).
 const nextConfig: NextConfig = {
+  output: "standalone",
+  poweredByHeader: false,
   compiler: {
     removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
   },

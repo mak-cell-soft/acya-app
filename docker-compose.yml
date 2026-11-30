@@ -79,8 +79,24 @@ services:
       - FIREBASE_MANAGEMENT_CREDENTIALS_PATH=/app/secrets/firebase-management-key.json
     ports:
       - "127.0.0.1:8080:80"
+    sysctls:
+      - net.ipv4.ip_unprivileged_port_start=80
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+      - /app/temp:rw,noexec,nosuid,uid=10001,gid=10001,size=32m
+    mem_limit: 2048m
+    mem_reservation: 512m
+    cpus: 2.0
+    pids_limit: 256
     volumes:
       - ./storage/private/mobile:/app/storage/private/mobile
+      - ./storage/private/support:/app/storage/private/support
+      - wood_app_api_dpkeys:/home/appuser/.aspnet/DataProtection-Keys
       - ./storage/secrets/firebase-service-account.json:/app/secrets/firebase-service-account.json:ro
       - ./storage/secrets/firebase-management-key.json:/app/secrets/firebase-management-key.json:ro
     depends_on:
@@ -110,6 +126,19 @@ services:
       - NEXT_PUBLIC_API_URL=https://acya.site/api/
     ports:
       - "127.0.0.1:5000:3000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /app/.next/cache:rw,noexec,nosuid,uid=1000,gid=1000,size=128m
+      - /app/.next/server/route-cache:rw,noexec,nosuid,uid=1000,gid=1000,size=64m
+    mem_limit: 1024m
+    mem_reservation: 128m
+    cpus: 1.5
+    pids_limit: 128
     depends_on:
       - api
     networks:
@@ -150,9 +179,25 @@ services:
       - BACKUP_SCHEDULER_SECRET=${BACKUP_SCHEDULER_SECRET}
     ports:
       - "127.0.0.1:8082:80"
+    sysctls:
+      - net.ipv4.ip_unprivileged_port_start=80
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=128m
+    mem_limit: 1024m
+    mem_reservation: 256m
+    cpus: 1.5
+    pids_limit: 256
     volumes:
       - ./wood-app.api/db:/app/db:ro
       - /opt/acya-backup/state:/opt/acya-backup/state:ro
+      - admin_api_dpkeys:/home/appuser/.aspnet/DataProtection-Keys
+      - admin_api_backups:/app/backups
+      - admin_api_welcome_emails:/app/welcome-emails
     depends_on:
       postgres:
         condition: service_healthy
@@ -180,10 +225,33 @@ services:
       - BACKEND_INTERNAL_URL=http://admin-api:80/api/
     ports:
       - "127.0.0.1:5002:3000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+      - /app/.next/cache:rw,noexec,nosuid,uid=1000,gid=1000,size=64m
+      - /app/.next/server/route-cache:rw,noexec,nosuid,uid=1000,gid=1000,size=32m
+    mem_limit: 512m
+    mem_reservation: 128m
+    cpus: 1.0
+    pids_limit: 128
     depends_on:
       - admin-api
     networks:
       - wood-app-network
+
+volumes:
+  wood_app_api_dpkeys:
+    name: acya-app_wood_app_api_dpkeys
+  admin_api_dpkeys:
+    name: acya-app_admin_api_dpkeys
+  admin_api_backups:
+    name: acya-app_admin_api_backups
+  admin_api_welcome_emails:
+    name: acya-app_admin_api_welcome_emails
 
 networks:
   wood-app-network:
