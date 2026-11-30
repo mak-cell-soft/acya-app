@@ -26,6 +26,8 @@ import {
   TenantSnapshotEligibilityDetail,
   TenantSnapshotRestorePoint,
 } from "@/types/restore";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { TranslationKey } from "@/i18n/dictionaries";
 
 interface TenantRestorePanelProps {
   tenantId: number;
@@ -40,6 +42,7 @@ export function TenantRestorePanel({
   tenantSlug,
   onRestoreStateChanged,
 }: TenantRestorePanelProps) {
+  const { t, tStatus, formatDateTime, formatFileSize, formatNumber } = useI18n();
   const [historyData, setHistoryData] = useState<TenantRestoreHistoryResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState<boolean>(true);
   const [historyError, setHistoryError] = useState<string>("");
@@ -67,25 +70,28 @@ export function TenantRestorePanel({
     };
   }, []);
 
-  const formatBytes = (bytes: number | null) => {
-    if (bytes === null || bytes === undefined || bytes <= 0) return "—";
-    const units = ["B", "KB", "MB", "GB"];
-    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-    return `${(bytes / Math.pow(1024, i)).toFixed(2)} ${units[i]}`;
-  };
-
   const formatTimestamp = (isoString: string | null | undefined) => {
-    if (!isoString) return "—";
-    const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return isoString;
-    return date.toLocaleString(undefined, {
+    return formatDateTime(isoString, {
       year: "numeric",
       month: "short",
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
+      hour12: false,
     });
+  };
+
+  const getStageLabel = (state: string): string => {
+    const key = `tenantRestore.stages.${state}.label` as TranslationKey;
+    const translated = t(key);
+    return translated === key ? tStatus(state) : translated;
+  };
+
+  const getStageDescription = (state: string, fallback: string): string => {
+    const key = `tenantRestore.stages.${state}.description` as TranslationKey;
+    const translated = t(key);
+    return translated === key ? fallback : translated;
   };
 
   const fetchHistoryAndStatus = useCallback(
@@ -102,7 +108,7 @@ export function TenantRestorePanel({
         });
 
         if (!res.ok) {
-          let errMsg = "Failed to load tenant restore history.";
+          let errMsg = t("tenantRestore.loadHistoryError");
           try {
             const errJson = await res.json();
             if (errJson?.message) errMsg = errJson.message;
@@ -126,7 +132,7 @@ export function TenantRestorePanel({
           return newestEligible ? newestEligible.snapshotId : null;
         });
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Unable to load tenant restore catalog.";
+        const message = err instanceof Error ? err.message : t("tenantRestore.loadCatalogError");
         setHistoryError(message);
       } finally {
         if (!silent) {
@@ -134,18 +140,16 @@ export function TenantRestorePanel({
         }
       }
     },
-    [tenantId, getHeaders]
+    [tenantId, getHeaders, t]
   );
 
-  // Load history on mount (parent remounts this panel via `key` whenever the selected tenant changes)
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchHistoryAndStatus(false);
+      void fetchHistoryAndStatus(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [fetchHistoryAndStatus]);
 
-  // Poll active restore operation until it reaches a terminal state (recovers automatically after refresh)
   useEffect(() => {
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
@@ -174,7 +178,7 @@ export function TenantRestorePanel({
             clearInterval(pollTimerRef.current);
             pollTimerRef.current = null;
           }
-          fetchHistoryAndStatus(true);
+          void fetchHistoryAndStatus(true);
           onRestoreStateChanged?.();
         }
       } catch {
@@ -225,7 +229,7 @@ export function TenantRestorePanel({
       );
 
       if (!res.ok) {
-        let msg = "Failed to verify snapshot eligibility.";
+        let msg = t("tenantRestore.verifyEligibilityError");
         try {
           const errJson = await res.json();
           if (errJson?.message) msg = errJson.message;
@@ -239,7 +243,7 @@ export function TenantRestorePanel({
       setEligibilityDetail(detail);
     } catch (err: unknown) {
       setEligibilityError(
-        err instanceof Error ? err.message : "Could not verify snapshot eligibility."
+        err instanceof Error ? err.message : t("tenantRestore.verifyEligibilityFallback")
       );
     } finally {
       setEligibilityLoading(false);
@@ -286,7 +290,7 @@ export function TenantRestorePanel({
       });
 
       if (!res.ok) {
-        let msg = "Restore request was rejected.";
+        let msg = t("tenantRestore.restoreRejected");
         try {
           const errJson = await res.json();
           if (errJson?.message) msg = errJson.message;
@@ -301,7 +305,7 @@ export function TenantRestorePanel({
       setConfirmModalOpen(false);
       onRestoreStateChanged?.();
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to submit restore request.");
+      setSubmitError(err instanceof Error ? err.message : t("tenantRestore.submitRestoreError"));
     } finally {
       setSubmittingRestore(false);
     }
@@ -316,13 +320,14 @@ export function TenantRestorePanel({
           <Loader2 className="w-5 h-5 text-amber-400 animate-spin shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
             <div className="font-mono font-bold text-amber-300 uppercase tracking-wide">
-              Restore In Progress — Current Stage: {op.currentState}
+              {t("tenantRestore.inProgressTitle", { stage: getStageLabel(op.currentState) })}
             </div>
             <p className="text-slate-300 text-pretty leading-relaxed">
-              Restoring <span className="font-mono font-semibold text-white">{op.schemaName}</span> from verified
-              snapshot <span className="font-mono font-semibold text-amber-300">{op.snapshotShortId}</span>. During
-              cutover and validation, the tenant is temporarily deactivated while all 15 unaffected tenants remain
-              isolated.
+              {t("tenantRestore.inProgressBodyBefore")}{" "}
+              <span className="font-mono font-semibold text-white">{op.schemaName}</span>{" "}
+              {t("tenantRestore.inProgressBodyMid")}{" "}
+              <span className="font-mono font-semibold text-amber-300">{op.snapshotShortId}</span>
+              {t("tenantRestore.inProgressBodyAfter")}
             </p>
           </div>
         </div>
@@ -339,31 +344,33 @@ export function TenantRestorePanel({
           <div className="space-y-1.5 text-xs flex-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono font-bold text-emerald-300 uppercase tracking-wide">
-                Restore Completed Successfully
+                {t("tenantRestore.completedTitle")}
               </span>
               <span className="font-mono text-[11px] text-emerald-400/90 tabular-nums">
-                Finished: {formatTimestamp(op.finishedAtUtc)}
+                {t("tenantRestore.finishedLabel", { time: formatTimestamp(op.finishedAtUtc) })}
               </span>
             </div>
             <p className="text-slate-200 text-pretty leading-relaxed">
-              Schema <span className="font-mono font-semibold text-white">{op.schemaName}</span> was restored from
-              snapshot <span className="font-mono font-semibold text-emerald-300">{op.snapshotShortId}</span>,
-              validated in an isolated staging database, backed up prior to cutover, and reactivated.
+              {t("tenantRestore.completedBodyBefore")}{" "}
+              <span className="font-mono font-semibold text-white">{op.schemaName}</span>{" "}
+              {t("tenantRestore.completedBodyMid")}{" "}
+              <span className="font-mono font-semibold text-emerald-300">{op.snapshotShortId}</span>
+              {t("tenantRestore.completedBodyAfter")}
             </p>
             <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] text-slate-300 tabular-nums">
               {op.restoredTableCount !== null && (
                 <span className="px-2 py-0.5 rounded-md bg-slate-900/80 border border-slate-800">
-                  Restored Tables: <strong className="text-emerald-300">{op.restoredTableCount}</strong>
+                  {t("tenantRestore.restoredTables")} <strong className="text-emerald-300">{formatNumber(op.restoredTableCount)}</strong>
                 </span>
               )}
               {op.unaffectedTenantCount !== null && (
                 <span className="px-2 py-0.5 rounded-md bg-slate-900/80 border border-slate-800">
-                  Unaffected Tenants Verified: <strong className="text-emerald-300">{op.unaffectedTenantCount}</strong>
+                  {t("tenantRestore.unaffectedTenantsVerified")} <strong className="text-emerald-300">{formatNumber(op.unaffectedTenantCount)}</strong>
                 </span>
               )}
               {op.preRestoreBackupCreated && (
                 <span className="px-2 py-0.5 rounded-md bg-slate-900/80 border border-slate-800">
-                  Pre-Restore Safety Backup: <strong className="text-emerald-300">Verified</strong>
+                  {t("tenantRestore.preRestoreBackupLabel")} <strong className="text-emerald-300">{t("statuses.verified")}</strong>
                 </span>
               )}
             </div>
@@ -382,21 +389,24 @@ export function TenantRestorePanel({
           <div className="space-y-1.5 text-xs flex-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono font-bold text-cyan-300 uppercase tracking-wide">
-                Restore Aborted — Automatic Rollback Succeeded (RolledBack)
+                {t("tenantRestore.rolledBackTitle")}
               </span>
               <span className="font-mono text-[11px] text-cyan-400/90 tabular-nums">
-                Finished: {formatTimestamp(op.finishedAtUtc)}
+                {t("tenantRestore.finishedLabel", { time: formatTimestamp(op.finishedAtUtc) })}
               </span>
             </div>
             <p className="text-slate-200 text-pretty leading-relaxed">
-              Cutover or post-restore validation encountered an error, and the restore engine{" "}
-              <strong className="text-cyan-300">automatically rolled back</strong>{" "}
-              <span className="font-mono font-semibold text-white">{op.schemaName}</span> to its verified pre-restore
-              state. The tenant has been restored to its original status and recovery artifacts were retained.
+              {t("tenantRestore.rolledBackBodyBefore")}{" "}
+              <strong className="text-cyan-300">{t("tenantRestore.rolledBackBodyStrong")}</strong>{" "}
+              <span className="font-mono font-semibold text-white">{op.schemaName}</span>{" "}
+              {t("tenantRestore.rolledBackBodyAfter")}
             </p>
             {op.errorMessage && (
               <div className="p-2.5 rounded-lg bg-slate-950/80 border border-cyan-500/20 font-mono text-[11px] text-cyan-200">
-                Triggering Error ({op.errorCategory || "cutover_validation_error"}): {op.errorMessage}
+                {t("tenantRestore.triggeringError", {
+                  category: op.errorCategory || "cutover_validation_error",
+                  message: op.errorMessage,
+                })}
               </div>
             )}
           </div>
@@ -414,16 +424,16 @@ export function TenantRestorePanel({
           <div className="space-y-1.5 text-xs flex-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono font-bold text-rose-300 uppercase tracking-wide">
-                CRITICAL: Cutover & Automatic Rollback Failed (RollbackFailed)
+                {t("tenantRestore.rollbackFailedTitle")}
               </span>
               <span className="font-mono text-[11px] text-rose-300 tabular-nums">
-                Finished: {formatTimestamp(op.finishedAtUtc)}
+                {t("tenantRestore.finishedLabel", { time: formatTimestamp(op.finishedAtUtc) })}
               </span>
             </div>
             <p className="text-rose-100 text-pretty leading-relaxed">
-              Automatic schema rollback did not complete cleanly. For safety, tenant{" "}
-              <span className="font-mono font-semibold text-white">{op.tenantSlug}</span> remains deactivated and the
-              verified pre-restore schema backup has been retained on the host for operator recovery.
+              {t("tenantRestore.rollbackFailedBodyBefore")}{" "}
+              <span className="font-mono font-semibold text-white">{op.tenantSlug}</span>{" "}
+              {t("tenantRestore.rollbackFailedBodyAfter")}
             </p>
             {op.errorMessage && (
               <div className="p-2.5 rounded-lg bg-slate-950/90 border border-rose-500/30 font-mono text-[11px] text-rose-300">
@@ -445,15 +455,16 @@ export function TenantRestorePanel({
         <div className="space-y-1.5 text-xs flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono font-bold text-amber-300 uppercase tracking-wide">
-              Restore Failed Prior to Cutover (Live Schema Untouched)
+              {t("tenantRestore.failedTitle")}
             </span>
             <span className="font-mono text-[11px] text-amber-400/90 tabular-nums">
-              Finished: {formatTimestamp(op.finishedAtUtc)}
+              {t("tenantRestore.finishedLabel", { time: formatTimestamp(op.finishedAtUtc) })}
             </span>
           </div>
           <p className="text-slate-200 text-pretty leading-relaxed">
-            The restore operation stopped during pre-cutover verification or staging. Production schema{" "}
-            <span className="font-mono font-semibold text-white">{op.schemaName}</span> was not modified.
+            {t("tenantRestore.failedBodyBefore")}{" "}
+            <span className="font-mono font-semibold text-white">{op.schemaName}</span>{" "}
+            {t("tenantRestore.failedBodyAfter")}
           </p>
           {op.errorMessage && (
             <div className="p-2.5 rounded-lg bg-slate-950/80 border border-amber-500/20 font-mono text-[11px] text-amber-200">
@@ -471,51 +482,51 @@ export function TenantRestorePanel({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h3 className="text-lg font-bold text-slate-100 text-balance">
-              Individual Tenant Recovery & Snapshot Restore Points
+              {t("tenantRestore.title")}
             </h3>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-primary/10 text-primary border border-primary/20">
-              Restic Verified Catalog
+              {t("tenantRestore.verifiedCatalogBadge")}
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-1 font-mono text-pretty">
-            Browse verified global Restic snapshots for{" "}
+            {t("tenantRestore.subtitleBefore")}{" "}
             <span className="text-slate-200 font-semibold">{tenantName}</span> (
-            <span className="text-primary">{historyData?.schemaName || `tenant_${tenantSlug}`}</span>) and execute
-            isolated single-tenant schema restoration.
+            <span className="text-primary">{historyData?.schemaName || `tenant_${tenantSlug}`}</span>){" "}
+            {t("tenantRestore.subtitleAfter")}
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
           <button
             type="button"
-            onClick={() => fetchHistoryAndStatus(false)}
+            onClick={() => void fetchHistoryAndStatus(false)}
             disabled={historyLoading}
             className="min-h-[40px] px-3.5 py-2 bg-slate-800 hover:bg-slate-700 active:scale-[0.96] text-slate-200 rounded-xl text-xs font-mono font-semibold transition-[transform,background-color] cursor-pointer inline-flex items-center gap-1.5 select-none disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? "animate-spin" : ""}`} />
-            <span>REFRESH CATALOG</span>
+            <span>{t("tenantRestore.refreshCatalog")}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => selectedPoint && handleOpenConfirmModal(selectedPoint)}
+            onClick={() => selectedPoint && void handleOpenConfirmModal(selectedPoint)}
             disabled={!selectedPoint || isRestoreRunning || historyLoading}
             className="min-h-[40px] px-4 py-2 bg-primary text-primary-foreground font-semibold rounded-xl hover:bg-primary/90 active:scale-[0.96] text-xs font-mono cursor-pointer inline-flex items-center gap-2 transition-[transform,background-color,opacity] shadow-[0_0_15px_rgba(16,185,129,0.2)] select-none disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isRestoreRunning ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>RESTORE ACTIVE...</span>
+                <span>{t("tenantRestore.restoreActive")}</span>
               </>
             ) : (
               <>
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>
                   {selectedPoint
-                    ? `RESTORE SNAPSHOT ${selectedPoint.snapshotShortId}`
-                    : "SELECT ELIGIBLE SNAPSHOT"}
+                    ? t("tenantRestore.restoreSnapshotBtn", { id: selectedPoint.snapshotShortId })
+                    : t("tenantRestore.selectEligibleSnapshot")}
                 </span>
               </>
             )}
@@ -537,21 +548,21 @@ export function TenantRestorePanel({
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-primary" />
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-200">
-                Restore Execution State Machine
+                {t("tenantRestore.stateMachineTitle")}
               </span>
               <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
                 ({activeOperation.operationId})
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-mono text-muted-foreground tabular-nums">
+            <div className="flex items-center gap-3 text-[11px] font-mono text-muted-foreground tabular-nums flex-wrap">
               <span>
-                Snapshot: <strong className="text-slate-200">{activeOperation.snapshotShortId}</strong>
+                {t("tenantRestore.snapshotLabel")} <strong className="text-slate-200">{activeOperation.snapshotShortId}</strong>
               </span>
               <span>
-                Operator: <strong className="text-slate-200">{activeOperation.requestedBy}</strong>
+                {t("tenantRestore.operatorLabel")} <strong className="text-slate-200">{activeOperation.requestedBy}</strong>
               </span>
               <span>
-                Started: <strong className="text-slate-200">{formatTimestamp(activeOperation.startedAtUtc)}</strong>
+                {t("tenantRestore.startedLabel")} <strong className="text-slate-200">{formatTimestamp(activeOperation.startedAtUtc)}</strong>
               </span>
             </div>
           </div>
@@ -578,6 +589,9 @@ export function TenantRestorePanel({
                   "border-emerald-500/30 bg-emerald-500/10 text-emerald-200";
               }
 
+              const stageLabel = getStageLabel(stageDef.state);
+              const stageDesc = getStageDescription(stageDef.state, stageDef.shortDescription);
+
               return (
                 <div
                   key={stageDef.state}
@@ -593,11 +607,11 @@ export function TenantRestorePanel({
                       <Clock className="w-3 h-3 opacity-40" />
                     )}
                   </div>
-                  <div className="font-mono text-[11px] font-bold mt-1 truncate" title={stageDef.label}>
-                    {stageDef.label}
+                  <div className="font-mono text-[11px] font-bold mt-1 truncate" title={stageLabel}>
+                    {stageLabel}
                   </div>
                   <div className="text-[10px] opacity-75 mt-0.5 leading-tight line-clamp-2">
-                    {stageDef.shortDescription}
+                    {stageDesc}
                   </div>
                 </div>
               );
@@ -610,25 +624,25 @@ export function TenantRestorePanel({
             activeOperation.currentState === "RolledBack" ||
             activeOperation.currentState === "RollbackFailed") && (
             <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[11px]">
-              <span className="text-muted-foreground">Failure / Recovery Path:</span>
+              <span className="text-muted-foreground">{t("tenantRestore.failureRecoveryPath")}</span>
               {activeOperation.stateHistory.includes("RollingBack") && (
                 <span className="px-2.5 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
-                  RollingBack
+                  {tStatus("RollingBack")}
                 </span>
               )}
               {activeOperation.currentState === "RolledBack" && (
                 <span className="px-2.5 py-1 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 font-bold">
-                  RolledBack (Live Schema Restored to Pre-Cutover State)
+                  {t("tenantRestore.rolledBackPill")}
                 </span>
               )}
               {activeOperation.currentState === "RollbackFailed" && (
                 <span className="px-2.5 py-1 rounded-md bg-rose-500/20 border border-rose-500/50 text-rose-200 font-bold">
-                  RollbackFailed (Manual Intervention Required)
+                  {t("tenantRestore.rollbackFailedPill")}
                 </span>
               )}
               {activeOperation.currentState === "Failed" && (
                 <span className="px-2.5 py-1 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold">
-                  Failed (Aborted Safely Before Cutover)
+                  {t("tenantRestore.failedPill")}
                 </span>
               )}
             </div>
@@ -638,7 +652,7 @@ export function TenantRestorePanel({
           {activeOperation.auditTrail && activeOperation.auditTrail.length > 0 && (
             <div className="space-y-2 pt-2">
               <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
-                Immutable Restore Audit Trail ({activeOperation.auditTrail.length} events)
+                {t("tenantRestore.auditTrailTitle", { count: formatNumber(activeOperation.auditTrail.length) })}
               </div>
               <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 divide-y divide-slate-800/60 font-mono text-[11px]">
                 {activeOperation.auditTrail.map((entry, idx) => (
@@ -646,7 +660,7 @@ export function TenantRestorePanel({
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px] font-bold">
-                          {entry.state}
+                          {getStageLabel(entry.state)}
                         </span>
                         <span className="text-slate-400 text-[10px]">{entry.action}</span>
                       </div>
@@ -667,19 +681,19 @@ export function TenantRestorePanel({
       {historyData && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
           <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
-            <span className="text-muted-foreground">INDEXED GLOBAL SNAPSHOTS</span>
+            <span className="text-muted-foreground">{t("tenantRestore.indexedGlobalSnapshots")}</span>
             <span className="text-sm font-bold text-slate-100 tabular-nums">
-              {historyData.totalSnapshotsIndexed}
+              {formatNumber(historyData.totalSnapshotsIndexed)}
             </span>
           </div>
           <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
-            <span className="text-muted-foreground">ELIGIBLE RESTORE POINTS</span>
+            <span className="text-muted-foreground">{t("tenantRestore.eligibleRestorePoints")}</span>
             <span className="text-sm font-bold text-emerald-400 tabular-nums">
-              {historyData.eligibleSnapshotCount} / {historyData.restorePoints.length}
+              {formatNumber(historyData.eligibleSnapshotCount)} / {formatNumber(historyData.restorePoints.length)}
             </span>
           </div>
           <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
-            <span className="text-muted-foreground">CATALOG INDEXED AT</span>
+            <span className="text-muted-foreground">{t("tenantRestore.catalogIndexedAt")}</span>
             <span className="text-[11px] font-semibold text-slate-200 tabular-nums">
               {formatTimestamp(historyData.catalogGeneratedAt)}
             </span>
@@ -691,11 +705,11 @@ export function TenantRestorePanel({
       {historyLoading ? (
         <div className="py-12 text-center text-xs text-muted-foreground font-mono flex flex-col items-center justify-center gap-2.5">
           <Loader2 className="w-6 h-6 animate-spin text-primary" />
-          <span>READING VERIFIED TENANT BACKUP HISTORY CATALOG...</span>
+          <span>{t("tenantRestore.readingCatalog")}</span>
         </div>
       ) : !historyData || historyData.restorePoints.length === 0 ? (
         <div className="py-12 text-center text-xs text-muted-foreground font-mono border border-dashed border-slate-800 rounded-xl">
-          NO SNAPSHOT RESTORE POINTS INDEXED FOR THIS TENANT
+          {t("tenantRestore.noRestorePoints")}
         </div>
       ) : (
         <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/40">
@@ -703,13 +717,13 @@ export function TenantRestorePanel({
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-900/60 font-mono text-muted-foreground uppercase text-[11px]">
-                  <th className="px-4 py-3 w-10">Select</th>
-                  <th className="px-4 py-3">Snapshot Date (UTC)</th>
-                  <th className="px-4 py-3">Snapshot ID</th>
-                  <th className="px-4 py-3">Snapshot Status</th>
-                  <th className="px-4 py-3">Archive Size & Checksum</th>
-                  <th className="px-4 py-3">Restore Eligibility & Details</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-4 py-3 w-10">{t("tenantRestore.colSelect")}</th>
+                  <th className="px-4 py-3">{t("tenantRestore.colSnapshotDate")}</th>
+                  <th className="px-4 py-3">{t("tenantRestore.colSnapshotId")}</th>
+                  <th className="px-4 py-3">{t("tenantRestore.colSnapshotStatus")}</th>
+                  <th className="px-4 py-3">{t("tenantRestore.colArchiveSize")}</th>
+                  <th className="px-4 py-3">{t("tenantRestore.colEligibility")}</th>
+                  <th className="px-4 py-3 text-right">{t("tenantRestore.colAction")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-mono">
@@ -744,7 +758,7 @@ export function TenantRestorePanel({
                               setSelectedSnapshotId(point.snapshotId);
                             }
                           }}
-                          aria-label={`Select snapshot ${point.snapshotShortId}`}
+                          aria-label={t("tenantRestore.selectSnapshotAria", { id: point.snapshotShortId })}
                           className="w-4 h-4 accent-primary cursor-pointer disabled:cursor-not-allowed"
                         />
                       </td>
@@ -770,28 +784,28 @@ export function TenantRestorePanel({
                         {point.snapshotVerificationStatus === "verified" ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                             <ShieldCheck className="w-3 h-3" />
-                            Verified
+                            {t("statuses.verified")}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
                             <AlertTriangle className="w-3 h-3" />
-                            {point.snapshotVerificationStatus}
+                            {tStatus(point.snapshotVerificationStatus)}
                           </span>
                         )}
                       </td>
 
                       <td className="px-4 py-3.5 tabular-nums">
-                        <div className="text-slate-200 font-semibold">{formatBytes(point.dumpSize)}</div>
+                        <div className="text-slate-200 font-semibold">{formatFileSize(point.dumpSize)}</div>
                         {point.manifestSha256 ? (
                           <div
                             className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1"
-                            title={`Manifest SHA-256: ${point.manifestSha256}`}
+                            title={t("tenantRestore.manifestShaTooltip", { hash: point.manifestSha256 })}
                           >
                             <FileCheck2 className="w-3 h-3 text-cyan-400 shrink-0" />
                             <span>SHA-256: {point.manifestSha256.slice(0, 12)}…</span>
                           </div>
                         ) : (
-                          <div className="text-[10px] text-amber-400/90 mt-0.5">No SHA-256 manifest digest</div>
+                          <div className="text-[10px] text-amber-400/90 mt-0.5">{t("tenantRestore.noShaDigest")}</div>
                         )}
                       </td>
 
@@ -800,22 +814,22 @@ export function TenantRestorePanel({
                           <div className="space-y-0.5">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-primary/15 text-primary border border-primary/30 uppercase">
                               <CheckCircle2 className="w-3 h-3" />
-                              Eligible for Restore
+                              {t("tenantRestore.eligibleForRestore")}
                             </span>
                             <div className="text-[10px] text-muted-foreground font-sans">
-                              Dump present & manifest SHA-256 recorded (verified upon extraction).
+                              {t("tenantRestore.eligibleHint")}
                             </div>
                           </div>
                         ) : (
                           <div className="space-y-1">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700 uppercase">
                               <Lock className="w-3 h-3" />
-                              {point.tenantPresenceStatus === "unavailable" ? "Unavailable" : "Ineligible"}
+                              {point.tenantPresenceStatus === "unavailable" ? t("statuses.unavailable") : t("statuses.ineligible")}
                             </span>
                             <div className="text-[11px] text-amber-300/90 font-sans leading-snug text-pretty">
                               {point.ineligibilityExplanation ||
                                 point.ineligibilityReason ||
-                                "Snapshot is not eligible for tenant restoration."}
+                                t("tenantRestore.notEligibleFallback")}
                             </div>
                           </div>
                         )}
@@ -828,15 +842,15 @@ export function TenantRestorePanel({
                             disabled={isRestoreRunning}
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleOpenConfirmModal(point);
+                              void handleOpenConfirmModal(point);
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/30 font-mono text-xs font-semibold transition-[transform,background-color,color] active:scale-[0.96] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Restore</span>
+                            <span>{t("tenantRestore.restoreButton")}</span>
                           </button>
                         ) : (
-                          <span className="text-[11px] text-muted-foreground font-mono">Not Selectable</span>
+                          <span className="text-[11px] text-muted-foreground font-mono">{t("tenantRestore.notSelectable")}</span>
                         )}
                       </td>
                     </tr>
@@ -870,10 +884,10 @@ export function TenantRestorePanel({
                 </div>
                 <div>
                   <h4 id="restore-confirm-modal-title" className="text-base font-bold text-slate-100 text-balance">
-                    Confirm Individual Tenant Schema Restoration
+                    {t("tenantRestore.confirmModalTitle")}
                   </h4>
                   <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                    Target Tenant: <strong className="text-slate-200">{tenantName}</strong> ({expectedSlug})
+                    {t("tenantRestore.targetTenantLabel")} <strong className="text-slate-200">{tenantName}</strong> ({expectedSlug})
                   </p>
                 </div>
               </div>
@@ -882,7 +896,7 @@ export function TenantRestorePanel({
                 onClick={handleCloseConfirmModal}
                 disabled={submittingRestore}
                 className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                aria-label="Close confirmation modal"
+                aria-label={t("tenantRestore.closeModalAria")}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -891,7 +905,7 @@ export function TenantRestorePanel({
             {eligibilityLoading ? (
               <div className="py-8 text-center font-mono text-xs text-muted-foreground flex flex-col items-center gap-2">
                 <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                <span>VERIFYING SNAPSHOT ELIGIBILITY & LOCK STATUS...</span>
+                <span>{t("tenantRestore.verifyingEligibility")}</span>
               </div>
             ) : eligibilityError ? (
               <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive font-mono text-xs flex items-start gap-2.5">
@@ -903,28 +917,28 @@ export function TenantRestorePanel({
                 {/* Target Summary Box */}
                 <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5 font-mono text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">TARGET TENANT SLUG</span>
+                    <span className="text-muted-foreground">{t("tenantRestore.targetTenantSlug")}</span>
                     <span className="font-bold text-slate-100">{expectedSlug}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">POSTGRESQL SCHEMA</span>
+                    <span className="text-muted-foreground">{t("tenantRestore.postgresSchema")}</span>
                     <span className="font-bold text-primary">
                       {eligibilityDetail?.schemaName || historyData?.schemaName || `tenant_${expectedSlug}`}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">SELECTED SNAPSHOT</span>
+                    <span className="text-muted-foreground">{t("tenantRestore.selectedSnapshot")}</span>
                     <span className="font-bold text-amber-300 tabular-nums">
                       {selectedPoint.snapshotShortId} ({formatTimestamp(selectedPoint.snapshotTimestamp)})
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">ARCHIVE SIZE</span>
-                    <span className="text-slate-200 tabular-nums">{formatBytes(selectedPoint.dumpSize)}</span>
+                    <span className="text-muted-foreground">{t("tenantRestore.archiveSize")}</span>
+                    <span className="text-slate-200 tabular-nums">{formatFileSize(selectedPoint.dumpSize)}</span>
                   </div>
                   {selectedPoint.manifestSha256 && (
                     <div className="pt-1 border-t border-slate-800/80">
-                      <div className="text-[10px] text-muted-foreground">MANIFEST SHA-256 DIGEST</div>
+                      <div className="text-[10px] text-muted-foreground">{t("tenantRestore.manifestShaTitle")}</div>
                       <div className="text-[11px] text-cyan-300 break-all tabular-nums mt-0.5">
                         {selectedPoint.manifestSha256}
                       </div>
@@ -936,22 +950,19 @@ export function TenantRestorePanel({
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200/95 space-y-1.5 leading-relaxed text-pretty">
                   <div className="font-mono font-bold text-amber-300 flex items-center gap-1.5">
                     <Database className="w-3.5 h-3.5 shrink-0" />
-                    <span>Controlled 9-Stage Restoration Safeguards</span>
+                    <span>{t("tenantRestore.safeguardsTitle")}</span>
                   </div>
                   <p>
-                    The restore engine will extract only <code className="text-white">{expectedSlug}</code> via
-                    read-only Restic, verify its SHA-256 digest and archive TOC, stage and validate all tables in a
-                    temporary database, create a verified pre-restore backup of the current live schema, and replace
-                    only this tenant&apos;s schema while keeping all other 15 tenants untouched.
+                    {t("tenantRestore.safeguardsBodyBefore")}{" "}
+                    <code className="text-white">{expectedSlug}</code>{" "}
+                    {t("tenantRestore.safeguardsBodyAfter")}
                   </p>
                 </div>
 
                 {!eligibilityDetail?.canSubmitRestore && (
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-xs flex items-start gap-2">
                     <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>
-                      Production restoration execution is currently disabled by server policy. Historical snapshots and verification metadata may be inspected, but actual cutover cannot be executed until authorized.
-                    </span>
+                    <span>{t("tenantRestore.policyDisabledNotice")}</span>
                   </div>
                 )}
 
@@ -969,11 +980,11 @@ export function TenantRestorePanel({
                       htmlFor="confirm-tenant-slug-input"
                       className="block text-xs font-mono text-slate-300"
                     >
-                      1. Type the tenant slug{" "}
+                      {t("tenantRestore.confirmSlugBefore")}{" "}
                       <span className="px-1.5 py-0.5 rounded bg-slate-800 text-primary font-bold">
                         {expectedSlug}
                       </span>{" "}
-                      to confirm the target tenant:
+                      {t("tenantRestore.confirmSlugAfter")}
                     </label>
                     <input
                       id="confirm-tenant-slug-input"
@@ -993,11 +1004,11 @@ export function TenantRestorePanel({
                       htmlFor="confirm-snapshot-id-input"
                       className="block text-xs font-mono text-slate-300"
                     >
-                      2. Type the snapshot short ID{" "}
+                      {t("tenantRestore.confirmSnapshotBefore")}{" "}
                       <span className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold tabular-nums">
                         {expectedSnapshotShortId}
                       </span>{" "}
-                      to confirm the selected restore point:
+                      {t("tenantRestore.confirmSnapshotAfter")}
                     </label>
                     <input
                       id="confirm-snapshot-id-input"
@@ -1019,9 +1030,9 @@ export function TenantRestorePanel({
                     type="button"
                     onClick={handleCloseConfirmModal}
                     disabled={submittingRestore}
-                    className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.96] text-xs font-mono font-semibold text-slate-200 transition-[transform,background-color] cursor-pointer"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.96] text-xs font-mono font-semibold uppercase text-slate-200 transition-[transform,background-color] cursor-pointer"
                   >
-                    CANCEL
+                    {t("common.cancel")}
                   </button>
 
                   <button
@@ -1032,12 +1043,12 @@ export function TenantRestorePanel({
                     {submittingRestore ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>STARTING RESTORE...</span>
+                        <span>{t("tenantRestore.startingRestore")}</span>
                       </>
                     ) : (
                       <>
                         <RotateCcw className="w-3.5 h-3.5" />
-                        <span>CONFIRM &amp; RESTORE TENANT</span>
+                        <span>{t("tenantRestore.confirmRestoreButton")}</span>
                       </>
                     )}
                   </button>
@@ -1050,4 +1061,3 @@ export function TenantRestorePanel({
     </div>
   );
 }
-

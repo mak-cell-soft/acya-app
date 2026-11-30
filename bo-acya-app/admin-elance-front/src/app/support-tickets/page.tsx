@@ -1,26 +1,24 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { 
-  Ticket, 
-  RefreshCw, 
-  Search, 
-  Filter, 
-  CheckCircle2, 
-  AlertTriangle, 
-  Clock, 
-  XCircle, 
-  Eye, 
-  Loader2, 
-  X, 
-  Building2, 
-  FileText, 
-  Paperclip, 
-  Terminal, 
-  User, 
-  Mail, 
-  Calendar, 
-  ChevronLeft, 
+import { useCallback, useEffect, useState, useMemo } from "react";
+import {
+  Ticket,
+  RefreshCw,
+  Search,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  XCircle,
+  Eye,
+  Loader2,
+  X,
+  Building2,
+  FileText,
+  Paperclip,
+  Terminal,
+  User,
+  Mail,
+  ChevronLeft,
   ChevronRight,
   RotateCcw,
   Copy,
@@ -33,6 +31,7 @@ import {
   Activity
 } from "lucide-react";
 import { apiFetch } from "@/lib/apiClient";
+import { useI18n } from "@/i18n/I18nProvider";
 
 interface SupportTicketItem {
   id: number;
@@ -73,6 +72,7 @@ interface EnterpriseOption {
 }
 
 export default function SupportTicketsPage() {
+  const { t, formatDateTime, formatFileSize, formatNumber } = useI18n();
   const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -115,11 +115,11 @@ export default function SupportTicketsPage() {
         console.warn("Failed to load enterprises for filter dropdown", e);
       }
     };
-    loadEnterprises();
+    void loadEnterprises();
   }, []);
 
   // Fetch Tickets List
-  const fetchTickets = async () => {
+  const fetchTickets = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -134,7 +134,6 @@ export default function SupportTicketsPage() {
       if (selectedCategory) params.set("category", selectedCategory);
       if (createdFrom) params.set("createdFrom", new Date(createdFrom).toISOString());
       if (createdTo) {
-        // Set to end of day UTC
         const toDate = new Date(createdTo);
         toDate.setUTCHours(23, 59, 59, 999);
         params.set("createdTo", toDate.toISOString());
@@ -143,32 +142,33 @@ export default function SupportTicketsPage() {
       const res = await apiFetch(`admin/support-tickets?${params.toString()}`);
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || "Impossible de récupérer les tickets de support.");
+        throw new Error(errData.message || t("supportTickets.fetchError"));
       }
 
       const data = await res.json();
       setTickets(data.items || []);
       setTotalCount(data.totalCount || 0);
       setTotalPages(data.totalPages || 1);
-    } catch (err: any) {
-      setError(err.message || "Une erreur est survenue lors du chargement des tickets.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("supportTickets.loadError"));
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, pageSize, searchTerm, selectedTenant, selectedStatus, selectedPriority, selectedCategory, createdFrom, createdTo, t]);
 
   useEffect(() => {
-    fetchTickets();
-  }, [page, searchTerm, selectedTenant, selectedStatus, selectedPriority, selectedCategory, createdFrom, createdTo]);
+    const timer = setTimeout(() => {
+      void fetchTickets();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchTickets]);
 
-  // Handle Search Submit
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(1);
     setSearchTerm(searchInput);
   };
 
-  // Reset All Filters
   const handleResetFilters = () => {
     setSearchInput("");
     setSearchTerm("");
@@ -181,7 +181,6 @@ export default function SupportTicketsPage() {
     setPage(1);
   };
 
-  // View Ticket Details
   const handleViewDetails = async (tenantSlug: string, ticketId: number) => {
     setLoadingDetail(true);
     setStatusFeedback(null);
@@ -189,19 +188,61 @@ export default function SupportTicketsPage() {
       const res = await apiFetch(`admin/support-tickets/${encodeURIComponent(tenantSlug)}/${ticketId}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Impossible de charger les détails du ticket.");
+        throw new Error(err.message || t("supportTickets.detailLoadError"));
       }
       const data = await res.json();
       setSelectedTicket(data);
       setStatusUpdatingValue(data.status || "New");
-    } catch (err: any) {
-      alert(err.message || "Erreur lors du chargement des détails.");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : t("supportTickets.detailAlertError"));
     } finally {
       setLoadingDetail(false);
     }
   };
 
-  // Update Ticket Status via PATCH endpoint
+  const getStatusLabel = (status: string) => {
+    switch ((status || "").toLowerCase()) {
+      case "new":
+      case "nouveau":
+        return t("statuses.new");
+      case "inprogress":
+      case "en cours":
+        return t("statuses.inProgress");
+      case "waitingforcustomer":
+      case "attente client":
+        return t("statuses.waitingCustomer");
+      case "resolved":
+      case "résolu":
+      case "resolu":
+        return t("statuses.resolved");
+      case "closed":
+      case "fermé":
+      case "ferme":
+        return t("statuses.closed");
+      default:
+        return status || t("statuses.new");
+    }
+  };
+
+  const getCategoryLabel = (category: string) => {
+    switch ((category || "").toLowerCase()) {
+      case "technique":
+      case "technical":
+        return t("supportTickets.catTechnical");
+      case "comptabilité":
+      case "comptabilite":
+      case "accounting":
+        return t("supportTickets.catAccounting");
+      case "commercial":
+        return t("supportTickets.catCommercial");
+      case "autre":
+      case "other":
+        return t("supportTickets.catOther");
+      default:
+        return category;
+    }
+  };
+
   const handleUpdateStatus = async (tenantSlug: string, ticketId: number, newStatus: string) => {
     if (!newStatus || isUpdatingStatus) return;
     setIsUpdatingStatus(true);
@@ -214,104 +255,65 @@ export default function SupportTicketsPage() {
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || "Impossible de mettre à jour le statut du ticket.");
+        throw new Error(errData.message || t("supportTickets.statusUpdateError"));
       }
 
       const data = await res.json();
       const updatedStatus = data.status || newStatus;
       const updatedAt = data.updatedAt || new Date().toISOString();
 
-      // Update in currently open ticket detail drawer
-      setSelectedTicket((prev) => prev ? {
-        ...prev,
-        status: updatedStatus,
-        updatedAt: updatedAt,
-      } : null);
+      setSelectedTicket((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: updatedStatus,
+              updatedAt,
+            }
+          : null
+      );
 
-      // Synchronize in tickets list
       setTickets((prevList) =>
-        prevList.map((t) =>
-          t.tenantSlug === tenantSlug && t.id === ticketId
-            ? { ...t, status: updatedStatus, updatedAt: updatedAt }
-            : t
+        prevList.map((item) =>
+          item.tenantSlug === tenantSlug && item.id === ticketId
+            ? { ...item, status: updatedStatus, updatedAt }
+            : item
         )
       );
 
       setStatusUpdatingValue(updatedStatus);
       setStatusFeedback({
         type: "success",
-        message: `Statut mis à jour avec succès : ${getStatusLabel(updatedStatus)}`,
+        message: t("supportTickets.statusUpdateSuccess", { status: getStatusLabel(updatedStatus) }),
       });
 
-      // Auto dismiss success feedback after 4s
       setTimeout(() => {
         setStatusFeedback((curr) => (curr?.type === "success" ? null : curr));
       }, 4000);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatusFeedback({
         type: "error",
-        message: err.message || "Une erreur est survenue lors de la mise à jour du statut.",
+        message: err instanceof Error ? err.message : t("supportTickets.statusUpdateFallback"),
       });
     } finally {
       setIsUpdatingStatus(false);
     }
   };
 
-  // Copy Reference
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedRef(text);
     setTimeout(() => setCopiedRef(null), 2000);
   };
 
-  // Format Date
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) return "-";
-    try {
-      const d = new Date(dateStr);
-      return new Intl.DateTimeFormat("fr-FR", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit"
-      }).format(d);
-    } catch {
-      return dateStr;
-    }
-  };
-
-  // Format File Size
-  const formatFileSize = (bytes?: number | null) => {
-    if (!bytes || bytes <= 0) return "-";
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  };
-
-  // Status Labels and Badges
-  const getStatusLabel = (status: string) => {
-    switch ((status || "").toLowerCase()) {
-      case "new":
-      case "nouveau":
-        return "Nouveau";
-      case "inprogress":
-      case "en cours":
-        return "En cours";
-      case "waitingforcustomer":
-      case "attente client":
-        return "En attente client";
-      case "resolved":
-      case "résolu":
-      case "resolu":
-        return "Résolu";
-      case "closed":
-      case "fermé":
-      case "ferme":
-        return "Fermé";
-      default:
-        return status || "Nouveau";
-    }
+  const formatTicketDate = (dateStr: string) => {
+    return formatDateTime(dateStr, {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
   };
 
   const getStatusBadge = (status: string) => {
@@ -321,21 +323,21 @@ export default function SupportTicketsPage() {
       case "nouveau":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20 shadow-[0_0_10px_rgba(56,189,248,0.1)]">
-            <Sparkles className="w-3.5 h-3.5 text-sky-400" /> Nouveau
+            <Sparkles className="w-3.5 h-3.5 text-sky-400" /> {t("statuses.new")}
           </span>
         );
       case "inprogress":
       case "en cours":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20 shadow-[0_0_10px_rgba(245,158,11,0.1)]">
-            <Clock className="w-3.5 h-3.5 text-amber-400" /> En cours
+            <Clock className="w-3.5 h-3.5 text-amber-400" /> {t("statuses.inProgress")}
           </span>
         );
       case "waitingforcustomer":
       case "attente client":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20 shadow-[0_0_10px_rgba(168,85,247,0.1)]">
-            <Hourglass className="w-3.5 h-3.5 text-purple-400" /> Attente client
+            <Hourglass className="w-3.5 h-3.5 text-purple-400" /> {t("statuses.waitingCustomer")}
           </span>
         );
       case "resolved":
@@ -343,7 +345,7 @@ export default function SupportTicketsPage() {
       case "resolu":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-[0_0_10px_rgba(16,185,129,0.1)]">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Résolu
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> {t("statuses.resolved")}
           </span>
         );
       case "closed":
@@ -351,72 +353,78 @@ export default function SupportTicketsPage() {
       case "ferme":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-300 border border-slate-500/20">
-            <CheckCheck className="w-3.5 h-3.5 text-slate-400" /> Fermé
+            <CheckCheck className="w-3.5 h-3.5 text-slate-400" /> {t("statuses.closed")}
           </span>
         );
       default:
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary text-muted-foreground border border-border">
-            {status || "Non défini"}
+            {status || t("statuses.undefinedStatus")}
           </span>
         );
     }
   };
 
-  // Priority Badge Styling
   const getPriorityBadge = (priority: string) => {
     const p = (priority || "").toLowerCase();
-    if (p.includes("critique")) {
+    if (p.includes("critique") || p.includes("critical")) {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20 shadow-[0_0_10px_rgba(244,63,94,0.1)]">
-          <Flame className="w-3.5 h-3.5 text-rose-400" /> Critique
+          <Flame className="w-3.5 h-3.5 text-rose-400" /> {t("statuses.critical")}
         </span>
       );
     }
     if (p.includes("élevée") || p.includes("elevee") || p.includes("high")) {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> Élevée
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> {t("statuses.high")}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-        Normale
+        {t("statuses.normal")}
       </span>
     );
   };
 
-  // Email Status Badge
   const getEmailStatusBadge = (status: number) => {
     switch (status) {
       case 1:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" title="Notification envoyée avec succès">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Envoyé
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" title={t("supportTickets.emailSentTooltip")}>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> {t("statuses.sent")}
           </span>
         );
       case 2:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20" title="Échec de délivrance de l'email">
-            <XCircle className="w-3.5 h-3.5 text-rose-400" /> Échoué
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20" title={t("supportTickets.emailFailedTooltip")}>
+            <XCircle className="w-3.5 h-3.5 text-rose-400" /> {t("statuses.failed")}
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20" title="Email en cours ou en attente">
-            <Clock className="w-3.5 h-3.5 text-amber-400" /> En attente
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20" title={t("supportTickets.emailPendingTooltip")}>
+            <Clock className="w-3.5 h-3.5 text-amber-400" /> {t("statuses.pending")}
           </span>
         );
     }
   };
 
-  // Summary Metrics (Derived from current view or filters)
   const priorityCounts = useMemo(() => {
     return {
-      critique: tickets.filter(t => (t.priority || "").toLowerCase().includes("critique")).length,
-      elevee: tickets.filter(t => (t.priority || "").toLowerCase().includes("élevée") || (t.priority || "").toLowerCase().includes("elevee")).length,
-      normale: tickets.filter(t => (t.priority || "").toLowerCase().includes("normale")).length,
+      critique: tickets.filter((item) => {
+        const p = (item.priority || "").toLowerCase();
+        return p.includes("critique") || p.includes("critical");
+      }).length,
+      elevee: tickets.filter((item) => {
+        const p = (item.priority || "").toLowerCase();
+        return p.includes("élevée") || p.includes("elevee") || p.includes("high");
+      }).length,
+      normale: tickets.filter((item) => {
+        const p = (item.priority || "").toLowerCase();
+        return p.includes("normale") || p.includes("normal");
+      }).length,
     };
   }, [tickets]);
 
@@ -429,19 +437,20 @@ export default function SupportTicketsPage() {
             <div className="p-2 bg-primary/10 rounded-xl border border-primary/20 text-primary">
               <Ticket className="w-7 h-7" />
             </div>
-            Support Tickets
+            {t("supportTickets.title")}
           </h1>
           <p className="text-muted-foreground text-sm mt-1">
-            Supervision et gestion centralisée des demandes d'assistance, anomalies et signalements des locataires.
+            {t("supportTickets.subtitle")}
           </p>
         </div>
         <button
-          onClick={() => fetchTickets()}
+          type="button"
+          onClick={() => void fetchTickets()}
           disabled={loading}
           className="flex items-center gap-2 px-4 py-2 bg-secondary/80 hover:bg-secondary text-foreground text-sm font-medium rounded-lg border border-border transition-all hover:scale-[1.02] cursor-pointer self-start sm:self-auto"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-primary" : ""}`} />
-          Actualiser
+          {t("common.refresh")}
         </button>
       </div>
 
@@ -449,8 +458,8 @@ export default function SupportTicketsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-card border border-border p-4.5 rounded-xl flex items-center justify-between shadow-sm">
           <div>
-            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">Total Requêtes</p>
-            <h3 className="text-2xl font-bold text-white mt-1 font-mono">{totalCount}</h3>
+            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">{t("supportTickets.totalRequests")}</p>
+            <h3 className="text-2xl font-bold text-white mt-1 font-mono">{formatNumber(totalCount)}</h3>
           </div>
           <div className="p-3 bg-primary/10 rounded-lg text-primary border border-primary/20">
             <Ticket className="w-5 h-5" />
@@ -459,9 +468,9 @@ export default function SupportTicketsPage() {
 
         <div className="bg-card border border-border p-4.5 rounded-xl flex items-center justify-between shadow-sm">
           <div>
-            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">Priorité Critique</p>
+            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">{t("supportTickets.criticalPriority")}</p>
             <h3 className="text-2xl font-bold text-rose-400 mt-1 font-mono">
-              {priorityCounts.critique}
+              {formatNumber(priorityCounts.critique)}
             </h3>
           </div>
           <div className="p-3 bg-rose-500/10 rounded-lg text-rose-400 border border-rose-500/20">
@@ -471,9 +480,9 @@ export default function SupportTicketsPage() {
 
         <div className="bg-card border border-border p-4.5 rounded-xl flex items-center justify-between shadow-sm">
           <div>
-            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">Priorité Élevée</p>
+            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">{t("supportTickets.highPriority")}</p>
             <h3 className="text-2xl font-bold text-amber-400 mt-1 font-mono">
-              {priorityCounts.elevee}
+              {formatNumber(priorityCounts.elevee)}
             </h3>
           </div>
           <div className="p-3 bg-amber-500/10 rounded-lg text-amber-400 border border-amber-500/20">
@@ -483,9 +492,9 @@ export default function SupportTicketsPage() {
 
         <div className="bg-card border border-border p-4.5 rounded-xl flex items-center justify-between shadow-sm">
           <div>
-            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">Priorité Normale</p>
+            <p className="text-xs text-muted-foreground font-mono uppercase font-semibold">{t("supportTickets.normalPriority")}</p>
             <h3 className="text-2xl font-bold text-blue-400 mt-1 font-mono">
-              {priorityCounts.normale}
+              {formatNumber(priorityCounts.normale)}
             </h3>
           </div>
           <div className="p-3 bg-blue-500/10 rounded-lg text-blue-400 border border-blue-500/20">
@@ -496,13 +505,12 @@ export default function SupportTicketsPage() {
 
       {/* Filter Toolbar */}
       <div className="bg-card border border-border rounded-xl p-4.5 space-y-4">
-        {/* Search bar + Submit */}
         <form onSubmit={handleSearchSubmit} className="flex gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Rechercher par référence (EL-2026-...), sujet ou demandeur..."
+              placeholder={t("supportTickets.searchPlaceholder")}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               className="w-full pl-9 pr-4 py-2 bg-secondary/50 border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all"
@@ -513,15 +521,14 @@ export default function SupportTicketsPage() {
             className="px-4 py-2 bg-primary text-primary-foreground font-medium text-sm rounded-lg hover:bg-primary/90 transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
           >
             <Search className="w-4 h-4" />
-            Rechercher
+            {t("common.search")}
           </button>
         </form>
 
-        {/* Filter Dropdowns Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 pt-2 border-t border-border/50">
           {/* Tenant Select */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Locataire (Tenant)</label>
+            <label className="text-xs font-medium text-muted-foreground">{t("supportTickets.tenantLabel")}</label>
             <select
               value={selectedTenant}
               onChange={(e) => {
@@ -530,7 +537,7 @@ export default function SupportTicketsPage() {
               }}
               className="w-full px-3 py-1.5 bg-secondary/50 border border-border rounded-lg text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
-              <option value="">Tous les locataires</option>
+              <option value="">{t("supportTickets.allTenants")}</option>
               {enterprises.map((ent) => (
                 <option key={ent.id} value={ent.slug}>
                   {ent.name} ({ent.slug})
@@ -541,7 +548,7 @@ export default function SupportTicketsPage() {
 
           {/* Status Select */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Statut</label>
+            <label className="text-xs font-medium text-muted-foreground">{t("supportTickets.statusLabel")}</label>
             <select
               value={selectedStatus}
               onChange={(e) => {
@@ -550,18 +557,18 @@ export default function SupportTicketsPage() {
               }}
               className="w-full px-3 py-1.5 bg-secondary/50 border border-border rounded-lg text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
-              <option value="">Tous les statuts</option>
-              <option value="New">Nouveau (New)</option>
-              <option value="InProgress">En cours (InProgress)</option>
-              <option value="WaitingForCustomer">Attente client (WaitingForCustomer)</option>
-              <option value="Resolved">Résolu (Resolved)</option>
-              <option value="Closed">Fermé (Closed)</option>
+              <option value="">{t("supportTickets.allStatuses")}</option>
+              <option value="New">{t("statuses.new")}</option>
+              <option value="InProgress">{t("statuses.inProgress")}</option>
+              <option value="WaitingForCustomer">{t("statuses.waitingCustomer")}</option>
+              <option value="Resolved">{t("statuses.resolved")}</option>
+              <option value="Closed">{t("statuses.closed")}</option>
             </select>
           </div>
 
           {/* Priority Select */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Priorité</label>
+            <label className="text-xs font-medium text-muted-foreground">{t("supportTickets.priorityLabel")}</label>
             <select
               value={selectedPriority}
               onChange={(e) => {
@@ -570,16 +577,16 @@ export default function SupportTicketsPage() {
               }}
               className="w-full px-3 py-1.5 bg-secondary/50 border border-border rounded-lg text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
-              <option value="">Toutes les priorités</option>
-              <option value="Critique">Critique</option>
-              <option value="Élevée">Élevée</option>
-              <option value="Normale">Normale</option>
+              <option value="">{t("supportTickets.allPriorities")}</option>
+              <option value="Critique">{t("statuses.critical")}</option>
+              <option value="Élevée">{t("statuses.high")}</option>
+              <option value="Normale">{t("statuses.normal")}</option>
             </select>
           </div>
 
           {/* Category Select */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Catégorie</label>
+            <label className="text-xs font-medium text-muted-foreground">{t("supportTickets.categoryLabel")}</label>
             <select
               value={selectedCategory}
               onChange={(e) => {
@@ -588,17 +595,17 @@ export default function SupportTicketsPage() {
               }}
               className="w-full px-3 py-1.5 bg-secondary/50 border border-border rounded-lg text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
-              <option value="">Toutes les catégories</option>
-              <option value="Technique">Technique</option>
-              <option value="Comptabilité">Comptabilité</option>
-              <option value="Commercial">Commercial</option>
-              <option value="Autre">Autre</option>
+              <option value="">{t("supportTickets.allCategories")}</option>
+              <option value="Technique">{t("supportTickets.catTechnical")}</option>
+              <option value="Comptabilité">{t("supportTickets.catAccounting")}</option>
+              <option value="Commercial">{t("supportTickets.catCommercial")}</option>
+              <option value="Autre">{t("supportTickets.catOther")}</option>
             </select>
           </div>
 
           {/* Created From */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Depuis le</label>
+            <label className="text-xs font-medium text-muted-foreground">{t("supportTickets.fromDateLabel")}</label>
             <input
               type="date"
               value={createdFrom}
@@ -612,7 +619,7 @@ export default function SupportTicketsPage() {
 
           {/* Created To & Reset */}
           <div className="space-y-1 flex flex-col justify-between">
-            <label className="text-xs font-medium text-muted-foreground">Jusqu'au</label>
+            <label className="text-xs font-medium text-muted-foreground">{t("supportTickets.toDateLabel")}</label>
             <div className="flex gap-2">
               <input
                 type="date"
@@ -626,7 +633,8 @@ export default function SupportTicketsPage() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                title="Réinitialiser tous les filtres"
+                title={t("supportTickets.resetFiltersTooltip")}
+                aria-label={t("supportTickets.resetFiltersTooltip")}
                 className="p-1.5 bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground border border-border rounded-lg transition-colors cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -644,10 +652,11 @@ export default function SupportTicketsPage() {
             <span>{error}</span>
           </div>
           <button
-            onClick={() => fetchTickets()}
+            type="button"
+            onClick={() => void fetchTickets()}
             className="px-3 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 rounded-md text-xs font-medium cursor-pointer"
           >
-            Réessayer
+            {t("common.retry")}
           </button>
         </div>
       )}
@@ -658,15 +667,15 @@ export default function SupportTicketsPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-secondary/40 border-b border-border text-xs uppercase text-muted-foreground font-mono">
               <tr>
-                <th className="py-3 px-4 font-semibold">Référence</th>
-                <th className="py-3 px-4 font-semibold">Locataire</th>
-                <th className="py-3 px-4 font-semibold">Sujet & Catégorie</th>
-                <th className="py-3 px-4 font-semibold">Statut</th>
-                <th className="py-3 px-4 font-semibold">Priorité</th>
-                <th className="py-3 px-4 font-semibold">Demandeur</th>
-                <th className="py-3 px-4 font-semibold">Date</th>
-                <th className="py-3 px-4 font-semibold">Email Notif</th>
-                <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colReference")}</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colTenant")}</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colSubjectCategory")}</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colStatus")}</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colPriority")}</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colRequester")}</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colDate")}</th>
+                <th className="py-3 px-4 font-semibold">{t("supportTickets.colEmailNotif")}</th>
+                <th className="py-3 px-4 font-semibold text-right">{t("supportTickets.colActions")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
@@ -674,33 +683,33 @@ export default function SupportTicketsPage() {
                 <tr>
                   <td colSpan={9} className="py-16 text-center text-muted-foreground">
                     <Loader2 className="w-7 h-7 animate-spin mx-auto text-primary mb-3" />
-                    Chargement des tickets de support...
+                    {t("supportTickets.loading")}
                   </td>
                 </tr>
               ) : tickets.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-16 text-center text-muted-foreground">
                     <Ticket className="w-8 h-8 mx-auto text-muted-foreground/40 mb-2" />
-                    <p className="font-medium text-foreground">Aucun ticket trouvé</p>
+                    <p className="font-medium text-foreground">{t("supportTickets.emptyTitle")}</p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      Essayez de modifier ou réinitialiser vos critères de recherche.
+                      {t("supportTickets.emptySubtitle")}
                     </p>
                   </td>
                 </tr>
               ) : (
-                tickets.map((t) => (
-                  <tr 
-                    key={`${t.tenantSlug}-${t.id}`}
+                tickets.map((ticket) => (
+                  <tr
+                    key={`${ticket.tenantSlug}-${ticket.id}`}
                     className="hover:bg-secondary/30 transition-colors group"
                   >
                     {/* Reference */}
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
-                          {t.ticketReference}
+                          {ticket.ticketReference}
                         </span>
-                        {t.hasAttachment && (
-                          <span title={`Pièce jointe: ${t.attachmentFileName}`}>
+                        {ticket.hasAttachment && (
+                          <span title={t("supportTickets.attachmentTooltip", { name: ticket.attachmentFileName || "" })}>
                             <Paperclip className="w-3.5 h-3.5 text-muted-foreground" />
                           </span>
                         )}
@@ -711,10 +720,10 @@ export default function SupportTicketsPage() {
                     <td className="py-3.5 px-4">
                       <div className="flex flex-col">
                         <span className="font-medium text-foreground text-xs leading-tight">
-                          {t.tenantName}
+                          {ticket.tenantName}
                         </span>
                         <span className="text-[11px] font-mono text-muted-foreground">
-                          {t.tenantSlug}
+                          {ticket.tenantSlug}
                         </span>
                       </div>
                     </td>
@@ -722,55 +731,56 @@ export default function SupportTicketsPage() {
                     {/* Subject & Category */}
                     <td className="py-3.5 px-4 max-w-[280px]">
                       <div className="flex flex-col">
-                        <span className="font-medium text-foreground truncate" title={t.subject}>
-                          {t.subject}
+                        <span className="font-medium text-foreground truncate" title={ticket.subject}>
+                          {ticket.subject}
                         </span>
                         <span className="text-xs text-muted-foreground truncate">
-                          {t.category} {t.subcategory ? `• ${t.subcategory}` : ""}
+                          {getCategoryLabel(ticket.category)} {ticket.subcategory ? `• ${ticket.subcategory}` : ""}
                         </span>
                       </div>
                     </td>
 
                     {/* Status */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      {getStatusBadge(t.status || "New")}
+                      {getStatusBadge(ticket.status || "New")}
                     </td>
 
                     {/* Priority */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      {getPriorityBadge(t.priority)}
+                      {getPriorityBadge(ticket.priority)}
                     </td>
 
                     {/* Submitter */}
                     <td className="py-3.5 px-4">
                       <div className="flex flex-col text-xs">
-                        <span className="font-medium text-foreground">{t.userFullName || "Utilisateur"}</span>
+                        <span className="font-medium text-foreground">{ticket.userFullName || t("supportTickets.defaultUser")}</span>
                         <span className="text-[11px] text-muted-foreground font-mono truncate max-w-[150px]">
-                          {t.userEmail}
+                          {ticket.userEmail}
                         </span>
                       </div>
                     </td>
 
                     {/* Date */}
                     <td className="py-3.5 px-4 whitespace-nowrap text-xs text-muted-foreground font-mono">
-                      {formatDate(t.createdAt)}
+                      {formatTicketDate(ticket.createdAt)}
                     </td>
 
                     {/* Email Status */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      {getEmailStatusBadge(t.emailStatus)}
+                      {getEmailStatusBadge(ticket.emailStatus)}
                     </td>
 
                     {/* Actions */}
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <button
-                        onClick={() => handleViewDetails(t.tenantSlug, t.id)}
+                        type="button"
+                        onClick={() => void handleViewDetails(ticket.tenantSlug, ticket.id)}
                         disabled={loadingDetail}
                         className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary border border-border transition-all cursor-pointer"
-                        title="Voir le détail du ticket"
+                        title={t("supportTickets.viewTicketTooltip")}
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        Détails
+                        {t("common.details")}
                       </button>
                     </td>
                   </tr>
@@ -783,25 +793,35 @@ export default function SupportTicketsPage() {
         {/* Pagination Footer */}
         <div className="py-3 px-4 bg-secondary/20 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
           <span>
-            Affichage de <span className="font-mono font-medium text-foreground">{tickets.length}</span> sur <span className="font-mono font-medium text-foreground">{totalCount}</span> tickets
+            {t("supportTickets.showingCount", {
+              shown: formatNumber(tickets.length),
+              total: formatNumber(totalCount),
+            })}
           </span>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1 || loading}
               className="p-1.5 rounded-lg border border-border bg-card hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-              title="Page précédente"
+              title={t("supportTickets.previousPage")}
+              aria-label={t("supportTickets.previousPage")}
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span className="font-mono font-medium text-foreground px-1">
-              Page {page} / {totalPages || 1}
+              {t("supportTickets.pageOf", {
+                page: formatNumber(page),
+                totalPages: formatNumber(totalPages || 1),
+              })}
             </span>
             <button
+              type="button"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page >= totalPages || loading}
               className="p-1.5 rounded-lg border border-border bg-card hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-              title="Page suivante"
+              title={t("supportTickets.nextPage")}
+              aria-label={t("supportTickets.nextPage")}
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -812,7 +832,7 @@ export default function SupportTicketsPage() {
       {/* Ticket Detail Drawer Modal */}
       {selectedTicket && (
         <div className="fixed inset-0 z-50 flex items-center justify-end bg-background/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div 
+          <div
             className="w-full max-w-2xl h-full bg-card border-l border-border flex flex-col shadow-2xl animate-in slide-in-from-right duration-300"
             role="dialog"
             aria-modal="true"
@@ -824,8 +844,9 @@ export default function SupportTicketsPage() {
                   <span className="font-mono text-sm font-bold text-primary bg-primary/10 px-2.5 py-0.5 rounded border border-primary/20 flex items-center gap-1.5">
                     {selectedTicket.ticketReference}
                     <button
+                      type="button"
                       onClick={() => handleCopy(selectedTicket.ticketReference)}
-                      title="Copier la référence"
+                      title={t("supportTickets.copyReference")}
                       className="text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       {copiedRef === selectedTicket.ticketReference ? (
@@ -838,7 +859,7 @@ export default function SupportTicketsPage() {
                   {getStatusBadge(selectedTicket.status || "New")}
                   {getPriorityBadge(selectedTicket.priority)}
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary text-foreground border border-border">
-                    {selectedTicket.category}
+                    {getCategoryLabel(selectedTicket.category)}
                   </span>
                   {getEmailStatusBadge(selectedTicket.emailStatus)}
                 </div>
@@ -847,9 +868,11 @@ export default function SupportTicketsPage() {
                 </h2>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedTicket(null)}
                 className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                title="Fermer"
+                title={t("common.close")}
+                aria-label={t("common.close")}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -862,7 +885,7 @@ export default function SupportTicketsPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs font-mono uppercase font-semibold text-muted-foreground">
                     <Activity className="w-4 h-4 text-primary" />
-                    Statut du ticket
+                    {t("supportTickets.ticketStatusTitle")}
                   </div>
                   {getStatusBadge(selectedTicket.status || "New")}
                 </div>
@@ -875,34 +898,34 @@ export default function SupportTicketsPage() {
                       disabled={isUpdatingStatus}
                       className="w-full px-3.5 py-2 bg-secondary/70 border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer disabled:opacity-50"
                     >
-                      <option value="New">Nouveau (New)</option>
-                      <option value="InProgress">En cours (InProgress)</option>
-                      <option value="WaitingForCustomer">En attente client (WaitingForCustomer)</option>
-                      <option value="Resolved">Résolu (Resolved)</option>
-                      <option value="Closed">Fermé (Closed)</option>
+                      <option value="New">{t("statuses.new")}</option>
+                      <option value="InProgress">{t("statuses.inProgress")}</option>
+                      <option value="WaitingForCustomer">{t("statuses.waitingCustomer")}</option>
+                      <option value="Resolved">{t("statuses.resolved")}</option>
+                      <option value="Closed">{t("statuses.closed")}</option>
                     </select>
                   </div>
 
                   <button
-                    onClick={() => handleUpdateStatus(selectedTicket.tenantSlug, selectedTicket.id, statusUpdatingValue || selectedTicket.status || "New")}
+                    type="button"
+                    onClick={() => void handleUpdateStatus(selectedTicket.tenantSlug, selectedTicket.id, statusUpdatingValue || selectedTicket.status || "New")}
                     disabled={isUpdatingStatus || !statusUpdatingValue || statusUpdatingValue === selectedTicket.status}
                     className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2 shrink-0 shadow-sm"
                   >
                     {isUpdatingStatus ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Mise à jour...
+                        {t("supportTickets.updating")}
                       </>
                     ) : (
                       <>
                         <Check className="w-4 h-4" />
-                        Mettre à jour
+                        {t("supportTickets.updateButton")}
                       </>
                     )}
                   </button>
                 </div>
 
-                {/* Status Feedback Message */}
                 {statusFeedback && (
                   <div
                     className={`p-2.5 rounded-lg text-xs font-medium flex items-center gap-2 animate-in fade-in duration-200 ${
@@ -926,13 +949,13 @@ export default function SupportTicketsPage() {
                 <div className="bg-secondary/30 border border-border rounded-xl p-4 space-y-2">
                   <div className="flex items-center gap-2 text-xs font-mono uppercase font-semibold text-muted-foreground">
                     <Building2 className="w-4 h-4 text-primary" />
-                    Locataire (Tenant)
+                    {t("supportTickets.tenantLabel")}
                   </div>
                   <div className="space-y-0.5">
                     <p className="text-sm font-semibold text-foreground">{selectedTicket.tenantName}</p>
-                    <p className="text-xs text-muted-foreground font-mono">Slug: {selectedTicket.tenantSlug}</p>
+                    <p className="text-xs text-muted-foreground font-mono">{t("supportTickets.slugPrefix", { slug: selectedTicket.tenantSlug })}</p>
                     {selectedTicket.enterpriseName && selectedTicket.enterpriseName !== selectedTicket.tenantName && (
-                      <p className="text-xs text-muted-foreground">Raison: {selectedTicket.enterpriseName}</p>
+                      <p className="text-xs text-muted-foreground">{t("supportTickets.companyNamePrefix", { name: selectedTicket.enterpriseName })}</p>
                     )}
                   </div>
                 </div>
@@ -940,7 +963,7 @@ export default function SupportTicketsPage() {
                 <div className="bg-secondary/30 border border-border rounded-xl p-4 space-y-2">
                   <div className="flex items-center gap-2 text-xs font-mono uppercase font-semibold text-muted-foreground">
                     <User className="w-4 h-4 text-primary" />
-                    Demandeur
+                    {t("supportTickets.requesterTitle")}
                   </div>
                   <div className="space-y-0.5">
                     <p className="text-sm font-semibold text-foreground">{selectedTicket.userFullName}</p>
@@ -948,7 +971,7 @@ export default function SupportTicketsPage() {
                       <Mail className="w-3 h-3 text-muted-foreground" />
                       {selectedTicket.userEmail}
                     </p>
-                    <p className="text-xs text-muted-foreground font-mono">ID Utilisateur: {selectedTicket.userId}</p>
+                    <p className="text-xs text-muted-foreground font-mono">{t("supportTickets.userIdPrefix", { id: selectedTicket.userId })}</p>
                   </div>
                 </div>
               </div>
@@ -957,7 +980,7 @@ export default function SupportTicketsPage() {
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-xs font-mono uppercase font-semibold text-muted-foreground">
                   <FileText className="w-4 h-4 text-primary" />
-                  Description de la demande
+                  {t("supportTickets.descriptionTitle")}
                 </div>
                 <div className="p-4 bg-secondary/40 border border-border rounded-xl text-sm text-foreground whitespace-pre-wrap leading-relaxed font-sans">
                   {selectedTicket.description}
@@ -968,28 +991,28 @@ export default function SupportTicketsPage() {
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-xs font-mono uppercase font-semibold text-muted-foreground">
                   <Paperclip className="w-4 h-4 text-primary" />
-                  Pièce Jointe
+                  {t("supportTickets.attachmentTitle")}
                 </div>
                 {selectedTicket.hasAttachment ? (
-                  <div className="p-4 bg-secondary/30 border border-border rounded-xl flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2.5 bg-primary/10 rounded-lg text-primary border border-primary/20">
+                  <div className="p-4 bg-secondary/30 border border-border rounded-xl flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2.5 bg-primary/10 rounded-lg text-primary border border-primary/20 shrink-0">
                         <FileText className="w-5 h-5" />
                       </div>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{selectedTicket.attachmentFileName}</p>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">{selectedTicket.attachmentFileName}</p>
                         <p className="text-xs text-muted-foreground font-mono">
-                          {selectedTicket.attachmentContentType || "Format inconnu"} • {formatFileSize(selectedTicket.attachmentSizeBytes)}
+                          {selectedTicket.attachmentContentType || t("supportTickets.unknownFormat")} • {formatFileSize(selectedTicket.attachmentSizeBytes)}
                         </p>
                       </div>
                     </div>
-                    <span className="text-xs text-muted-foreground font-mono bg-secondary px-2.5 py-1 rounded border border-border">
-                      Stockage sécurisé serveur
+                    <span className="text-xs text-muted-foreground font-mono bg-secondary px-2.5 py-1 rounded border border-border shrink-0">
+                      {t("supportTickets.secureServerStorage")}
                     </span>
                   </div>
                 ) : (
                   <div className="p-4 bg-secondary/20 border border-border/60 rounded-xl text-xs text-muted-foreground italic">
-                    Aucune pièce jointe transmise pour ce ticket.
+                    {t("supportTickets.noAttachment")}
                   </div>
                 )}
               </div>
@@ -998,23 +1021,23 @@ export default function SupportTicketsPage() {
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-xs font-mono uppercase font-semibold text-muted-foreground">
                   <Terminal className="w-4 h-4 text-primary" />
-                  Contexte Diagnostique
+                  {t("supportTickets.diagnosticContextTitle")}
                 </div>
                 <div className="p-4 bg-secondary/30 border border-border rounded-xl space-y-3 text-xs">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <span className="text-muted-foreground">Route d'origine :</span>
+                      <span className="text-muted-foreground">{t("supportTickets.originRoute")}</span>
                       <p className="font-mono text-foreground mt-0.5">{selectedTicket.currentRoute || "-"}</p>
                     </div>
                     <div>
-                      <span className="text-muted-foreground">Version client :</span>
+                      <span className="text-muted-foreground">{t("supportTickets.clientVersion")}</span>
                       <p className="font-mono text-foreground mt-0.5">{selectedTicket.appVersion || "-"}</p>
                     </div>
                   </div>
 
                   {selectedTicket.contextData && (
                     <div className="pt-2 border-t border-border/50">
-                      <span className="text-muted-foreground block mb-1">Métadonnées de contexte :</span>
+                      <span className="text-muted-foreground block mb-1">{t("supportTickets.contextMetadata")}</span>
                       <pre className="p-2.5 bg-black/40 rounded-lg border border-border/80 font-mono text-[11px] text-emerald-400 overflow-x-auto">
                         {(() => {
                           try {
@@ -1034,7 +1057,7 @@ export default function SupportTicketsPage() {
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-xs font-mono uppercase font-semibold text-rose-400">
                     <AlertTriangle className="w-4 h-4 text-rose-400" />
-                    Erreur de Notification Email
+                    {t("supportTickets.emailErrorTitle")}
                   </div>
                   <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300 font-mono">
                     {selectedTicket.emailError}
@@ -1043,19 +1066,20 @@ export default function SupportTicketsPage() {
               )}
 
               {/* Timestamps */}
-              <div className="pt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground font-mono">
-                <span>Créé le : {formatDate(selectedTicket.createdAt)}</span>
-                <span>Dernière mise à jour : {formatDate(selectedTicket.updatedAt)}</span>
+              <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground font-mono">
+                <span>{t("supportTickets.createdAtLabel", { date: formatTicketDate(selectedTicket.createdAt) })}</span>
+                <span>{t("supportTickets.updatedAtLabel", { date: formatTicketDate(selectedTicket.updatedAt) })}</span>
               </div>
             </div>
 
             {/* Drawer Footer */}
             <div className="p-4 border-t border-border bg-secondary/20 flex justify-end">
               <button
+                type="button"
                 onClick={() => setSelectedTicket(null)}
                 className="px-4 py-2 bg-secondary hover:bg-secondary/80 text-foreground text-sm font-medium rounded-lg border border-border transition-colors cursor-pointer"
               >
-                Fermer
+                {t("common.close")}
               </button>
             </div>
           </div>

@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Shield, Key, ToggleLeft, Trash2, CheckCircle2, Loader2, ExternalLink, Edit, Users, Lock, ChevronLeft, ChevronRight, FileText, Eye, Search, Filter, Upload, UploadCloud, X, AlertCircle } from "lucide-react";
+import Image from "next/image";
+import { Key, Trash2, CheckCircle2, Loader2, ExternalLink, Edit, Users, Lock, ChevronLeft, ChevronRight, FileText, Eye, Search, Filter, Upload, UploadCloud, X, AlertCircle } from "lucide-react";
 import { ProvisionEnterpriseModal } from "@/components/ProvisionEnterpriseModal";
+import { useI18n } from "@/i18n/I18nProvider";
 
 interface TenantAppUser {
   id: number;
@@ -16,6 +18,20 @@ interface TenantAppUser {
   createdAt: string | null;
 }
 
+interface CreationSuccessData {
+  name: string;
+  slug: string;
+  adminUsername: string;
+  adminEmail: string;
+  adminPassword: string;
+  url: string;
+}
+
+interface SiteEntry {
+  gov?: string;
+  address: string;
+  isForSale?: boolean;
+}
 
 interface Enterprise {
   id: number;
@@ -47,17 +63,18 @@ interface Enterprise {
 
 export default function EnterprisesPage() {
   const router = useRouter();
+  const { t, tStatus, formatCurrency, formatFileSize, formatNumber } = useI18n();
   const [enterprises, setEnterprises] = useState<Enterprise[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  
+
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [provisioningLoading, setProvisioningLoading] = useState(false);
-  const [creationSuccessData, setCreationSuccessData] = useState<any | null>(null);
+  const [creationSuccessData, setCreationSuccessData] = useState<CreationSuccessData | null>(null);
   const [existingId, setExistingId] = useState<number | null>(null);
   const [isEditingActive, setIsEditingActive] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Active' | 'Pending' | 'Deactivated'>('All');
+  const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "Pending" | "Deactivated">("All");
   const [searchTerm, setSearchTerm] = useState("");
 
   // Users list slide-over panel state
@@ -67,7 +84,7 @@ export default function EnterprisesPage() {
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState("");
   const [usersPage, setUsersPage] = useState(1);
-  const [usersPageSize] = useState(5); // 5 users per page for compact layout
+  const [usersPageSize] = useState(5);
   const [totalUsersCount, setTotalUsersCount] = useState(0);
 
   // Password reset sub-modal state
@@ -85,12 +102,11 @@ export default function EnterprisesPage() {
   const [rneUploadTarget, setRneUploadTarget] = useState<Enterprise | null>(null);
   const [rneSelectedFile, setRneSelectedFile] = useState<File | null>(null);
   const [rneFileName, setRneFileName] = useState("");
-  const [rneFileSize, setRneFileSize] = useState("");
+  const [rneFileBytes, setRneFileBytes] = useState<number | null>(null);
   const [rneUploadLoading, setRneUploadLoading] = useState(false);
   const [rneUploadError, setRneUploadError] = useState("");
   const [rneUploadSuccess, setRneUploadSuccess] = useState("");
   const [rneIsDragging, setRneIsDragging] = useState(false);
-
 
   // Form states - Create & Provision Unified
   const [name, setName] = useState("");
@@ -102,7 +118,7 @@ export default function EnterprisesPage() {
   const [isSalingWood, setIsSalingWood] = useState(false);
   const [isManagingConstructions, setIsManagingConstructions] = useState(false);
   const [isManagingProduction, setIsManagingProduction] = useState(false);
-  
+
   // Branding Customization (Optional)
   const [logoUrl, setLogoUrl] = useState("");
   const [faviconUrl, setFaviconUrl] = useState("");
@@ -126,7 +142,7 @@ export default function EnterprisesPage() {
   const [surnameResponsable, setSurnameResponsable] = useState("");
   const [positionResponsable, setPositionResponsable] = useState("");
   const [adminSurname, setAdminSurname] = useState("");
-  const [sites, setSites] = useState<any[]>([]);
+  const [sites, setSites] = useState<SiteEntry[]>([]);
   const [rneDocumentUrl, setRneDocumentUrl] = useState("");
 
   // Admin Credentials
@@ -176,15 +192,15 @@ export default function EnterprisesPage() {
     setRneDocumentUrl("");
   };
 
-  const getHeaders = () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem("token") : null;
+  const getHeaders = useCallback(() => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     return {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${token}`,
     };
-  };
+  }, []);
 
-  const fetchEnterprises = async () => {
+  const fetchEnterprises = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -194,7 +210,7 @@ export default function EnterprisesPage() {
       });
 
       if (res.status === 401) {
-        if (typeof window !== 'undefined') {
+        if (typeof window !== "undefined") {
           localStorage.removeItem("token");
         }
         router.push("/login");
@@ -202,21 +218,35 @@ export default function EnterprisesPage() {
       }
 
       if (!res.ok) {
-        throw new Error("Failed to fetch enterprises registry.");
+        throw new Error(t("enterprises.fetchError"));
       }
 
       const data = await res.json();
       setEnterprises(data);
-    } catch (err: any) {
-      setError(err.message || "An error occurred fetching enterprises");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("enterprises.fetchFallbackError"));
     } finally {
       setLoading(false);
     }
-  };
+  }, [getHeaders, router, t]);
 
   useEffect(() => {
-    fetchEnterprises();
-  }, []);
+    const timer = setTimeout(() => {
+      void fetchEnterprises();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchEnterprises]);
+
+  const closeRneModal = useCallback(() => {
+    if (rneUploadLoading) return;
+    setRneUploadTarget(null);
+    setRneSelectedFile(null);
+    setRneFileName("");
+    setRneFileBytes(null);
+    setRneUploadError("");
+    setRneUploadSuccess("");
+    setRneIsDragging(false);
+  }, [rneUploadLoading]);
 
   // Keyboard shortcut (Escape) to close RNE upload modal
   useEffect(() => {
@@ -227,24 +257,13 @@ export default function EnterprisesPage() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [rneUploadTarget, rneUploadLoading]);
+  }, [rneUploadTarget, rneUploadLoading, closeRneModal]);
 
   const openRneModal = (ent: Enterprise) => {
     setRneUploadTarget(ent);
     setRneSelectedFile(null);
     setRneFileName("");
-    setRneFileSize("");
-    setRneUploadError("");
-    setRneUploadSuccess("");
-    setRneIsDragging(false);
-  };
-
-  const closeRneModal = () => {
-    if (rneUploadLoading) return;
-    setRneUploadTarget(null);
-    setRneSelectedFile(null);
-    setRneFileName("");
-    setRneFileSize("");
+    setRneFileBytes(null);
     setRneUploadError("");
     setRneUploadSuccess("");
     setRneIsDragging(false);
@@ -255,23 +274,23 @@ export default function EnterprisesPage() {
     setRneUploadSuccess("");
 
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-      setRneUploadError("Le document RNE doit obligatoirement être au format PDF.");
+      setRneUploadError(t("enterprises.rnePdfRequiredError"));
       return false;
     }
 
     if (file.size <= 0) {
-      setRneUploadError("Le fichier sélectionné est vide.");
+      setRneUploadError(t("enterprises.rneEmptyFileError"));
       return false;
     }
 
     if (file.size > 15 * 1024 * 1024) {
-      setRneUploadError("La taille du fichier PDF ne doit pas dépasser 15 Mo.");
+      setRneUploadError(t("enterprises.rneMaxSizeError"));
       return false;
     }
 
     setRneSelectedFile(file);
     setRneFileName(file.name);
-    setRneFileSize((file.size / (1024 * 1024)).toFixed(2) + " Mo");
+    setRneFileBytes(file.size);
     return true;
   };
 
@@ -308,7 +327,7 @@ export default function EnterprisesPage() {
     if (rneUploadLoading) return;
     setRneSelectedFile(null);
     setRneFileName("");
-    setRneFileSize("");
+    setRneFileBytes(null);
     setRneUploadError("");
     setRneUploadSuccess("");
   };
@@ -321,7 +340,7 @@ export default function EnterprisesPage() {
     setRneUploadSuccess("");
 
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem("token") : null;
+      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
       const apiBase = process.env.NEXT_PUBLIC_API_URL || "/api/";
 
       const formData = new FormData();
@@ -337,35 +356,35 @@ export default function EnterprisesPage() {
 
       if (!res.ok) {
         const errText = await res.text();
-        throw new Error(errText || "Impossible de téléverser le document RNE. Veuillez réessayer.");
+        throw new Error(errText || t("enterprises.rneUploadError"));
       }
 
       const data = await res.json();
       const updatedUrl = data.rneDocumentUrl;
 
-      // Update row in enterprises table immediately
-      setEnterprises(prev => prev.map(ent => {
-        if (ent.id === rneUploadTarget.id) {
-          return {
-            ...ent,
-            rneDocumentUrl: updatedUrl,
-          };
-        }
-        return ent;
-      }));
+      setEnterprises((prev) =>
+        prev.map((ent) => {
+          if (ent.id === rneUploadTarget.id) {
+            return {
+              ...ent,
+              rneDocumentUrl: updatedUrl,
+            };
+          }
+          return ent;
+        })
+      );
 
-      // Update edit modal if same enterprise is currently open in form
       if (existingId === rneUploadTarget.id) {
         setRneDocumentUrl(updatedUrl);
       }
 
-      setRneUploadSuccess("Le document RNE a été ajouté avec succès.");
+      setRneUploadSuccess(t("enterprises.rneUploadSuccess"));
 
       setTimeout(() => {
         closeRneModal();
       }, 700);
-    } catch (err: any) {
-      setRneUploadError(err.message || "Impossible de téléverser le document RNE. Veuillez réessayer.");
+    } catch (err: unknown) {
+      setRneUploadError(err instanceof Error ? err.message : t("enterprises.rneUploadError"));
     } finally {
       setRneUploadLoading(false);
     }
@@ -432,35 +451,34 @@ export default function EnterprisesPage() {
 
       if (!res.ok) {
         const txt = await res.text();
-        throw new Error(txt || "Failed to save enterprise settings.");
+        throw new Error(txt || t("enterprises.saveError"));
       }
 
       if (isEditingActive) {
         setShowCreateModal(false);
         clearForm();
-        fetchEnterprises();
+        void fetchEnterprises();
       } else {
         const createdResponse = await res.json();
-        
-        // Store credentials generated to display in a success state
+
         setCreationSuccessData({
           name: payload.name,
-          slug: createdResponse.slug || payload.slug,
+          slug: createdResponse.slug || payload.slug || "",
           adminUsername,
           adminEmail: payload.adminEmail,
           adminPassword: adminPassword.trim()
             ? adminPassword.trim()
-            : (hasCustomerPassword
-                ? "[Défini lors de l'inscription (Sécurisé)]"
-                : "[Auto-généré par le système]"),
+            : hasCustomerPassword
+              ? t("enterprises.passwordSetAtRegistration")
+              : t("enterprises.passwordAutoGenerated"),
           url: `https://${createdResponse.slug || payload.slug}.acya.site`
         });
 
         clearForm();
-        fetchEnterprises();
+        void fetchEnterprises();
       }
-    } catch (err: any) {
-      setError(err.message || "Operation failed.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("enterprises.operationFailed"));
     } finally {
       setProvisioningLoading(false);
     }
@@ -487,13 +505,15 @@ export default function EnterprisesPage() {
     setIsSalingWood(ent.isSalingWood || false);
     setIsManagingConstructions(ent.isManagingConstructions || false);
     setIsManagingProduction(ent.isManagingProduction || false);
-    
+
     let parsedRne = ent.rneDocumentUrl || "";
     if (!parsedRne && ent.notes) {
       try {
         const payload = JSON.parse(ent.notes);
         parsedRne = payload.rneDocumentUrl || payload.rneDocument || "";
-      } catch (e) {}
+      } catch {
+        // ignore invalid JSON notes
+      }
     }
     setRneDocumentUrl(parsedRne);
 
@@ -519,13 +539,13 @@ export default function EnterprisesPage() {
 
       if (!res.ok) {
         const txt = await res.text();
-        throw new Error(txt || "Failed to delete tenant schema/registry");
+        throw new Error(txt || t("enterprises.deleteError"));
       }
 
       setDeleteTarget(null);
-      fetchEnterprises();
-    } catch (err: any) {
-      setDeleteError(err.message || "Deletion failed");
+      void fetchEnterprises();
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : t("enterprises.deletionFailed"));
     } finally {
       setDeleteSubmitLoading(false);
     }
@@ -542,12 +562,12 @@ export default function EnterprisesPage() {
       });
 
       if (!res.ok) {
-        throw new Error(`Failed to change status to ${newStatus}`);
+        throw new Error(t("enterprises.statusChangeError"));
       }
 
-      fetchEnterprises();
-    } catch (err: any) {
-      setError(err.message || "Failed to update tenant status");
+      void fetchEnterprises();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("enterprises.statusUpdateError"));
     }
   };
 
@@ -560,17 +580,16 @@ export default function EnterprisesPage() {
       });
 
       if (!res.ok) {
-        throw new Error("Failed to generate impersonation token.");
+        throw new Error(t("enterprises.impersonateError"));
       }
 
       const data = await res.json();
       const token = data.token;
-      
-      // Open client portal in a new window with token in search query
+
       const targetUrl = `https://${ent.slug}.acya.site/login?token=${token}`;
-      window.open(targetUrl, '_blank');
-    } catch (err: any) {
-      setError(err.message || "Failed to impersonate tenant admin user.");
+      window.open(targetUrl, "_blank");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("enterprises.impersonateFallbackError"));
     }
   };
 
@@ -595,14 +614,13 @@ export default function EnterprisesPage() {
 
     let initialRne = ent.rneDocumentUrl || "";
 
-    // Pre-fill fields from notes JSON blob
     if (ent.notes) {
       try {
         const payload = JSON.parse(ent.notes);
         setIsSalingWood(payload.issalingwood ?? payload.isSalingWood ?? ent.isSalingWood ?? false);
         setIsManagingConstructions(payload.ismanagingconstructions ?? payload.isManagingConstructions ?? ent.isManagingConstructions ?? false);
         setIsManagingProduction(payload.ismanagingproduction ?? payload.isManagingProduction ?? ent.isManagingProduction ?? false);
-        
+
         setDescription(payload.description || "");
         setMobileOne(payload.mobileOne || "");
         setMobileTwo(payload.mobileTwo || "");
@@ -635,7 +653,7 @@ export default function EnterprisesPage() {
           setAdminPassword("");
           setHasCustomerPassword(false);
         }
-      } catch (e) {
+      } catch {
         setIsSalingWood(ent.isSalingWood ?? false);
         setIsManagingConstructions(ent.isManagingConstructions ?? false);
         setIsManagingProduction(ent.isManagingProduction ?? false);
@@ -706,14 +724,14 @@ export default function EnterprisesPage() {
 
       if (!res.ok) {
         const txt = await res.text();
-        throw new Error(txt || "Failed to fetch tenant users.");
+        throw new Error(txt || t("enterprises.fetchUsersError"));
       }
 
       const data = await res.json();
       setTenantUsers(data.users || []);
       setTotalUsersCount(data.totalCount || 0);
-    } catch (err: any) {
-      setUsersError(err.message || "An error occurred fetching tenant users.");
+    } catch (err: unknown) {
+      setUsersError(err instanceof Error ? err.message : t("enterprises.fetchUsersFallbackError"));
     } finally {
       setUsersLoading(false);
     }
@@ -726,13 +744,13 @@ export default function EnterprisesPage() {
     setUsersPage(1);
     setUsersError("");
     setShowUsersPanel(true);
-    fetchTenantUsers(ent, 1);
+    void fetchTenantUsers(ent, 1);
   };
 
   const handlePageChange = (newPage: number) => {
     if (!selectedEnterprise) return;
     setUsersPage(newPage);
-    fetchTenantUsers(selectedEnterprise, newPage);
+    void fetchTenantUsers(selectedEnterprise, newPage);
   };
 
   const handleInitiatePasswordReset = (user: TenantAppUser) => {
@@ -755,23 +773,22 @@ export default function EnterprisesPage() {
 
       if (!res.ok) {
         const txt = await res.text();
-        throw new Error(txt || "Failed to reset password.");
+        throw new Error(txt || t("enterprises.resetPasswordError"));
       }
 
-      setResetSuccessMsg("Password reset successfully!");
-    } catch (err: any) {
-      alert(err.message || "Reset failed.");
+      setResetSuccessMsg(t("enterprises.resetPasswordSuccess"));
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : t("enterprises.resetFailedAlert"));
     } finally {
       setResetSubmitLoading(false);
     }
   };
 
+  const filteredEnterprises = enterprises.filter((ent) => {
+    if (statusFilter === "Pending" && ent.status !== "Pending") return false;
+    if (statusFilter === "Active" && (!ent.isActive || ent.status === "Pending")) return false;
+    if (statusFilter === "Deactivated" && (ent.isActive || ent.status === "Pending")) return false;
 
-  const filteredEnterprises = enterprises.filter(ent => {
-    if (statusFilter === 'Pending' && ent.status !== 'Pending') return false;
-    if (statusFilter === 'Active' && (!ent.isActive || ent.status === 'Pending')) return false;
-    if (statusFilter === 'Deactivated' && (ent.isActive || ent.status === 'Pending')) return false;
-    
     if (searchTerm) {
       const s = searchTerm.trim().toLowerCase();
       const matchesName = ent.name?.toLowerCase().includes(s);
@@ -786,12 +803,13 @@ export default function EnterprisesPage() {
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-      <div className="flex items-end justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-white">Enterprises Registry</h1>
-          <p className="text-muted-foreground mt-1">Manage tenant database schemas and custom domains.</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-white">{t("enterprises.title")}</h1>
+          <p className="text-muted-foreground mt-1">{t("enterprises.subtitle")}</p>
         </div>
-        <button 
+        <button
+          type="button"
           onClick={() => {
             setCreationSuccessData(null);
             setExistingId(null);
@@ -817,9 +835,9 @@ export default function EnterprisesPage() {
             setAdminPassword("");
             setShowCreateModal(true);
           }}
-          className="px-4 py-2.5 bg-primary text-primary-foreground font-medium rounded-md hover:bg-primary/90 transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] hover:scale-[1.02] cursor-pointer"
+          className="px-4 py-2.5 bg-primary text-primary-foreground font-medium rounded-md hover:bg-primary/90 transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] hover:scale-[1.02] cursor-pointer shrink-0"
         >
-          Register & Provision Tenant
+          {t("enterprises.registerProvisionBtn")}
         </button>
       </div>
 
@@ -831,7 +849,7 @@ export default function EnterprisesPage() {
 
       {loading ? (
         <div className="glass-panel p-12 text-center text-muted-foreground font-mono">
-          FETCHING ENTERPRISE REGISTRY DATA...
+          {t("enterprises.loadingRegistry")}
         </div>
       ) : (
         <div className="space-y-4">
@@ -842,7 +860,7 @@ export default function EnterprisesPage() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <input
                   type="text"
-                  placeholder="Search enterprise name, slug, email, domain..."
+                  placeholder={t("enterprises.searchPlaceholder")}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="w-full bg-background border border-border rounded-lg pl-9 pr-4 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
@@ -853,18 +871,19 @@ export default function EnterprisesPage() {
             {/* Filter Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
               <Filter className="w-4 h-4 text-muted-foreground mr-1 shrink-0" />
-              {(['All', 'Active', 'Pending', 'Deactivated'] as const).map((filter) => {
-                const count = enterprises.filter(ent => {
-                  if (filter === 'All') return true;
-                  if (filter === 'Pending') return ent.status === 'Pending';
-                  if (filter === 'Active') return ent.isActive && ent.status !== 'Pending';
-                  if (filter === 'Deactivated') return !ent.isActive && ent.status !== 'Pending';
+              {(["All", "Active", "Pending", "Deactivated"] as const).map((filter) => {
+                const count = enterprises.filter((ent) => {
+                  if (filter === "All") return true;
+                  if (filter === "Pending") return ent.status === "Pending";
+                  if (filter === "Active") return ent.isActive && ent.status !== "Pending";
+                  if (filter === "Deactivated") return !ent.isActive && ent.status !== "Pending";
                   return true;
                 }).length;
 
                 return (
                   <button
                     key={filter}
+                    type="button"
                     onClick={() => setStatusFilter(filter)}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                       statusFilter === filter
@@ -872,31 +891,31 @@ export default function EnterprisesPage() {
                         : "bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary"
                     }`}
                   >
-                    {filter.toUpperCase()} ({count})
+                    {tStatus(filter).toUpperCase()} ({formatNumber(count)})
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="glass-panel rounded-xl overflow-hidden bg-card/25 border border-border/50">
+          <div className="glass-panel rounded-xl overflow-hidden bg-card/25 border border-border/50 overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-border/50 bg-secondary/30">
-                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">Enterprise Name</th>
-                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">URL / Slug</th>
-                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">DB Schema</th>
-                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">Plan</th>
-                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">Doc RNE</th>
-                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider text-right">Actions</th>
+                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">{t("enterprises.colEnterpriseName")}</th>
+                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">{t("enterprises.colUrlSlug")}</th>
+                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">{t("enterprises.colDbSchema")}</th>
+                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">{t("enterprises.colPlan")}</th>
+                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">{t("enterprises.colDocRne")}</th>
+                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider">{t("enterprises.colStatus")}</th>
+                  <th className="px-6 py-4 text-xs font-mono text-muted-foreground font-medium uppercase tracking-wider text-right">{t("enterprises.colActions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
                 {filteredEnterprises.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground font-mono">
-                      NO ENTERPRISES FOUND MATCHING SEARCH / FILTER
+                      {t("enterprises.noEnterprisesFound")}
                     </td>
                   </tr>
                 ) : (
@@ -906,133 +925,148 @@ export default function EnterprisesPage() {
                         try {
                           const parsed = JSON.parse(ent.notes);
                           return parsed.rneDocumentUrl || parsed.rneDocument || null;
-                        } catch (e) {}
+                        } catch {
+                          return null;
+                        }
                       }
                       return null;
                     })();
 
                     return (
-                    <tr key={ent.id} className="hover:bg-secondary/20 transition-colors group">
-                      <td className="px-6 py-4">
-                        <div className="font-semibold text-sm text-slate-100">{ent.name}</div>
-                        <div className="text-xs text-muted-foreground font-mono mt-0.5">ID: {ent.id.toString().padStart(4, '0')}</div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <a 
-                          href={`https://${ent.slug}.acya.site`} 
-                          target="_blank" 
-                          rel="noreferrer"
-                          className="font-mono text-sm text-primary hover:underline inline-flex items-center gap-1"
-                        >
-                          {ent.slug}.acya.site
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </td>
-                      <td className="px-6 py-4 font-mono text-sm text-muted-foreground">
-                        {ent.schemaName}
-                      </td>
-                      <td className="px-6 py-4 text-slate-200">
-                        <div className="text-sm font-mono">{ent.plan}</div>
-                        <div className="text-xs text-muted-foreground font-mono mt-0.5">
-                          {ent.plan === "Trial" ? "Free" : `${ent.planPrice || 0} ${ent.currency || "TND"}/mo`}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        {docUrl ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const win = window.open();
-                              if (win) {
-                                win.document.write(`<iframe src="${docUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold hover:bg-cyan-500/20 transition-all cursor-pointer shadow-xs"
-                            title="Consulter le document PDF RNE"
+                      <tr key={ent.id} className="hover:bg-secondary/20 transition-colors group">
+                        <td className="px-6 py-4">
+                          <div className="font-semibold text-sm text-slate-100">{ent.name}</div>
+                          <div className="text-xs text-muted-foreground font-mono mt-0.5">
+                            {t("enterprises.idPrefix", { id: ent.id.toString().padStart(4, "0") })}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <a
+                            href={`https://${ent.slug}.acya.site`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono text-sm text-primary hover:underline inline-flex items-center gap-1"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Voir RNE</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openRneModal(ent)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold hover:bg-amber-500/20 active:scale-[0.96] transition-all cursor-pointer shadow-xs whitespace-nowrap"
-                            title={`Uploader le document RNE pour ${ent.name}`}
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>Uploader RNE</span>
-                          </button>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        {ent.status === 'Pending' ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-500/10 text-amber-500 border-amber-500/20 shadow-[0_0_10px_rgba(245,158,11,0.1)]">
-                            <span className="w-1.5 h-1.5 rounded-full mr-2 bg-amber-500 animate-pulse"></span>
-                            Pending
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handleToggleStatus(ent)}
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border cursor-pointer hover:brightness-110 transition-all ${
-                              ent.isActive 
-                                ? 'bg-primary/10 text-primary border-primary/20 shadow-[0_0_10px_rgba(16,185,129,0.1)]' 
-                                : 'bg-destructive/10 text-destructive border-destructive/20'
-                            }`}
-                            title={ent.isActive ? "Click to Deactivate" : "Click to Activate"}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full mr-2 ${ent.isActive ? 'bg-primary' : 'bg-destructive'}`}></span>
-                            {ent.isActive ? 'Active' : 'Deactivated'}
-                          </button>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 text-right space-x-3">
-                        {ent.status === 'Pending' ? (
-                          <button 
-                            onClick={() => handleOpenProvisionPending(ent)}
-                            className="text-xs font-semibold text-amber-500 hover:underline cursor-pointer inline-flex items-center gap-1.5"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Confirm & Provision
-                          </button>
-                        ) : (
-                          <>
-                            {ent.isActive && (
-                              <>
-                                <button 
-                                  onClick={() => handleImpersonate(ent)}
-                                  className="text-xs font-semibold text-primary hover:underline cursor-pointer inline-flex items-center gap-1"
-                                >
-                                  <Key className="w-3 h-3" />
-                                  Impersonate
-                                </button>
-                                <button 
-                                  onClick={() => handleOpenUsers(ent)}
-                                  className="text-xs font-semibold text-indigo-400 hover:underline cursor-pointer inline-flex items-center gap-1"
-                                >
-                                  <Users className="w-3.5 h-3.5" />
-                                  Users
-                                </button>
-                              </>
-                            )}
-                            <button 
-                              onClick={() => handleOpenEditActive(ent)}
-                              className="text-xs font-semibold text-cyan-400 hover:underline cursor-pointer inline-flex items-center gap-1"
+                            {ent.slug}.acya.site
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </td>
+                        <td className="px-6 py-4 font-mono text-sm text-muted-foreground">
+                          {ent.schemaName}
+                        </td>
+                        <td className="px-6 py-4 text-slate-200 whitespace-nowrap">
+                          <div className="text-sm font-mono">
+                            {ent.plan === "Trial" ? t("statuses.trial") : ent.plan}
+                          </div>
+                          <div className="text-xs text-muted-foreground font-mono mt-0.5">
+                            {ent.plan === "Trial"
+                              ? t("common.free")
+                              : `${formatCurrency(ent.planPrice || 0, ent.currency || "TND")}${t("common.perMonth")}`}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4">
+                          {docUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const win = window.open();
+                                if (win) {
+                                  win.document.write(`<iframe src="${docUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold hover:bg-cyan-500/20 transition-all cursor-pointer shadow-xs whitespace-nowrap"
+                              title={t("enterprises.viewRneTooltip")}
                             >
-                              <Edit className="w-3 h-3" />
-                              Edit
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>{t("enterprises.viewRneBtn")}</span>
                             </button>
-                          </>
-                        )}
-                        <button 
-                          onClick={() => handleOpenDelete(ent)}
-                          className="text-xs font-medium text-destructive hover:underline cursor-pointer inline-flex items-center gap-1"
-                          title="Delete Tenant"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </td>
-                    </tr>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openRneModal(ent)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold hover:bg-amber-500/20 active:scale-[0.96] transition-all cursor-pointer shadow-xs whitespace-nowrap"
+                              title={t("enterprises.uploadRneTooltip", { name: ent.name })}
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>{t("enterprises.uploadRneBtn")}</span>
+                            </button>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          {ent.status === "Pending" ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-500/10 text-amber-500 border-amber-500/20 shadow-[0_0_10px_rgba(245,158,11,0.1)]">
+                              <span className="w-1.5 h-1.5 rounded-full mr-2 bg-amber-500 animate-pulse"></span>
+                              {t("statuses.pending")}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleStatus(ent)}
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border cursor-pointer hover:brightness-110 transition-all ${
+                                ent.isActive
+                                  ? "bg-primary/10 text-primary border-primary/20 shadow-[0_0_10px_rgba(16,185,129,0.1)]"
+                                  : "bg-destructive/10 text-destructive border-destructive/20"
+                              }`}
+                              title={ent.isActive ? t("enterprises.clickToDeactivate") : t("enterprises.clickToActivate")}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full mr-2 ${ent.isActive ? "bg-primary" : "bg-destructive"}`}></span>
+                              {ent.isActive ? t("statuses.active") : t("statuses.deactivated")}
+                            </button>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-right space-x-3 whitespace-nowrap">
+                          {ent.status === "Pending" ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenProvisionPending(ent)}
+                              className="text-xs font-semibold text-amber-500 hover:underline cursor-pointer inline-flex items-center gap-1.5"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {t("enterprises.confirmAndProvisionBtn")}
+                            </button>
+                          ) : (
+                            <>
+                              {ent.isActive && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleImpersonate(ent)}
+                                    className="text-xs font-semibold text-primary hover:underline cursor-pointer inline-flex items-center gap-1"
+                                  >
+                                    <Key className="w-3 h-3" />
+                                    {t("enterprises.impersonateBtn")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenUsers(ent)}
+                                    className="text-xs font-semibold text-indigo-400 hover:underline cursor-pointer inline-flex items-center gap-1"
+                                  >
+                                    <Users className="w-3.5 h-3.5" />
+                                    {t("enterprises.usersBtn")}
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditActive(ent)}
+                                className="text-xs font-semibold text-cyan-400 hover:underline cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Edit className="w-3 h-3" />
+                                {t("common.edit")}
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDelete(ent)}
+                            className="text-xs font-medium text-destructive hover:underline cursor-pointer inline-flex items-center gap-1"
+                            title={t("enterprises.deleteTenantTooltip")}
+                            aria-label={t("enterprises.deleteTenantTooltip")}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </td>
+                      </tr>
                     );
                   })
                 )}
@@ -1118,12 +1152,11 @@ export default function EnterprisesPage() {
       {/* CONNECTED TENANT USERS SLIDE-OVER DRAWER */}
       {showUsersPanel && selectedEnterprise && (
         <div className="fixed inset-0 z-50 overflow-hidden">
-          {/* Drawer backdrop */}
-          <div 
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity" 
+          <div
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
             onClick={() => setShowUsersPanel(false)}
           />
-          
+
           <div className="absolute inset-y-0 right-0 max-w-full flex pl-10">
             <div className="w-screen max-w-2xl bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col">
               {/* Header */}
@@ -1131,12 +1164,16 @@ export default function EnterprisesPage() {
                 <div>
                   <h2 className="text-xl font-bold font-mono text-slate-100 flex items-center gap-2">
                     <Users className="text-indigo-400 w-5 h-5" />
-                    {selectedEnterprise.name.toUpperCase()} - USER ACCOUNTS
+                    {t("enterprises.usersDrawerTitle", { name: selectedEnterprise.name.toUpperCase() })}
                   </h2>
-                  <p className="text-xs text-muted-foreground font-mono mt-1">Schema: {selectedEnterprise.schemaName}</p>
+                  <p className="text-xs text-muted-foreground font-mono mt-1">
+                    {t("enterprises.schemaPrefix", { schema: selectedEnterprise.schemaName })}
+                  </p>
                 </div>
-                <button 
+                <button
+                  type="button"
                   onClick={() => setShowUsersPanel(false)}
+                  aria-label={t("common.close")}
                   className="text-muted-foreground hover:text-foreground text-2xl font-semibold cursor-pointer"
                 >
                   &times;
@@ -1154,34 +1191,41 @@ export default function EnterprisesPage() {
                 {usersLoading ? (
                   <div className="p-12 text-center text-muted-foreground font-mono flex flex-col items-center justify-center gap-3">
                     <Loader2 className="w-8 h-8 animate-spin text-primary" />
-                    <span>FETCHING TENANT USER RECORDS...</span>
+                    <span>{t("enterprises.loadingUsers")}</span>
                   </div>
                 ) : tenantUsers.length === 0 ? (
                   <div className="text-center p-12 text-muted-foreground font-mono border border-dashed border-slate-800 rounded-xl">
-                    NO USER ACCOUNTS FOUND FOR THIS TENANT
+                    {t("enterprises.noUsersFound")}
                   </div>
                 ) : (
                   <div className="space-y-4">
                     <div className="flex justify-between items-center text-xs font-mono text-muted-foreground">
-                      <span>SHOWING {tenantUsers.length} OF {totalUsersCount} REGISTERED USERS</span>
+                      <span>
+                        {t("enterprises.showingUsersCount", {
+                          shown: formatNumber(tenantUsers.length),
+                          total: formatNumber(totalUsersCount),
+                        })}
+                      </span>
                     </div>
 
                     <div className="border border-slate-800 rounded-xl overflow-hidden bg-slate-950">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="border-b border-slate-800 bg-slate-900/50">
-                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase">User Details</th>
-                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase">Role</th>
-                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase">Status</th>
-                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase text-right">Actions</th>
+                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase">{t("enterprises.colUserDetails")}</th>
+                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase">{t("enterprises.colRole")}</th>
+                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase">{t("enterprises.colStatus")}</th>
+                            <th className="px-4 py-3 text-xs font-mono text-muted-foreground font-medium uppercase text-right">{t("enterprises.colActions")}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-800/60">
                           {tenantUsers.map((user) => (
                             <tr key={user.id} className="hover:bg-slate-900/40 transition-colors text-sm">
                               <td className="px-4 py-3">
-                                <div className="font-semibold text-slate-100">{user.fullName || "N/A"}</div>
-                                <div className="text-xs text-muted-foreground font-mono mt-0.5">Login: {user.login}</div>
+                                <div className="font-semibold text-slate-100">{user.fullName || t("common.notAvailable")}</div>
+                                <div className="text-xs text-muted-foreground font-mono mt-0.5">
+                                  {t("enterprises.loginPrefix", { login: user.login || "" })}
+                                </div>
                                 {user.email && <div className="text-xs text-muted-foreground/80 mt-0.5">{user.email}</div>}
                                 {user.phoneNumber && <div className="text-xs text-muted-foreground/60 mt-0.5">📞 {user.phoneNumber}</div>}
                               </td>
@@ -1192,21 +1236,22 @@ export default function EnterprisesPage() {
                               </td>
                               <td className="px-4 py-3">
                                 <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                                  user.isActive 
-                                    ? 'bg-primary/10 text-primary border-primary/20 shadow-[0_0_10px_rgba(16,185,129,0.1)]' 
-                                    : 'bg-destructive/10 text-destructive border-destructive/20'
+                                  user.isActive
+                                    ? "bg-primary/10 text-primary border-primary/20 shadow-[0_0_10px_rgba(16,185,129,0.1)]"
+                                    : "bg-destructive/10 text-destructive border-destructive/20"
                                 }`}>
-                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${user.isActive ? 'bg-primary' : 'bg-destructive'}`}></span>
-                                  {user.isActive ? 'Active' : 'Inactive'}
+                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${user.isActive ? "bg-primary" : "bg-destructive"}`}></span>
+                                  {user.isActive ? t("statuses.active") : t("statuses.inactive")}
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-right">
                                 <button
+                                  type="button"
                                   onClick={() => handleInitiatePasswordReset(user)}
                                   className="text-xs font-semibold text-amber-500 hover:text-amber-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Lock className="w-3 h-3" />
-                                  Reset Pass
+                                  {t("enterprises.resetPassBtn")}
                                 </button>
                               </td>
                             </tr>
@@ -1218,22 +1263,27 @@ export default function EnterprisesPage() {
                     {/* Pagination Controls */}
                     <div className="flex justify-between items-center pt-2">
                       <button
+                        type="button"
                         onClick={() => handlePageChange(usersPage - 1)}
                         disabled={usersPage <= 1}
                         className="px-3 py-1.5 bg-slate-850 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-slate-850 text-xs font-semibold font-mono text-slate-200 border border-slate-800 rounded transition-all cursor-pointer inline-flex items-center gap-1"
                       >
                         <ChevronLeft className="w-3.5 h-3.5" />
-                        PREV
+                        {t("common.prevShort")}
                       </button>
                       <span className="text-xs font-mono text-muted-foreground">
-                        PAGE {usersPage} OF {Math.ceil(totalUsersCount / usersPageSize) || 1}
+                        {t("enterprises.pageOf", {
+                          page: formatNumber(usersPage),
+                          totalPages: formatNumber(Math.ceil(totalUsersCount / usersPageSize) || 1),
+                        })}
                       </span>
                       <button
+                        type="button"
                         onClick={() => handlePageChange(usersPage + 1)}
                         disabled={usersPage * usersPageSize >= totalUsersCount}
                         className="px-3 py-1.5 bg-slate-850 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-slate-850 text-xs font-semibold font-mono text-slate-200 border border-slate-800 rounded transition-all cursor-pointer inline-flex items-center gap-1"
                       >
-                        NEXT
+                        {t("common.nextShort")}
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1252,9 +1302,10 @@ export default function EnterprisesPage() {
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="text-md font-bold font-mono text-slate-100 flex items-center gap-2">
                 <Lock className="text-amber-500 w-4 h-4" />
-                RESET PASSWORD: {resetUser.login}
+                {t("enterprises.resetPasswordTitle", { login: resetUser.login || "" })}
               </h3>
-              <button 
+              <button
+                type="button"
                 onClick={() => {
                   if (!resetSubmitLoading) {
                     setResetUser(null);
@@ -1262,6 +1313,7 @@ export default function EnterprisesPage() {
                     setResetSuccessMsg("");
                   }
                 }}
+                aria-label={t("common.close")}
                 className="text-muted-foreground hover:text-foreground text-xl font-bold cursor-pointer"
                 disabled={resetSubmitLoading}
               >
@@ -1275,27 +1327,28 @@ export default function EnterprisesPage() {
                   {resetSuccessMsg}
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     setResetUser(null);
                     setNewPassword("");
                     setResetSuccessMsg("");
                   }}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-750 text-white text-xs font-mono rounded"
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-750 text-white text-xs font-mono uppercase rounded cursor-pointer"
                 >
-                  CLOSE
+                  {t("common.close")}
                 </button>
               </div>
             ) : (
               <form onSubmit={handlePasswordResetSubmit} className="space-y-4">
                 <div className="space-y-1">
-                  <label className="text-xs font-mono uppercase text-muted-foreground">New Password</label>
+                  <label className="text-xs font-mono uppercase text-muted-foreground">{t("enterprises.newPasswordLabel")}</label>
                   <input
                     type="text"
                     required
                     className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm font-mono text-slate-100"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Enter new password"
+                    placeholder={t("enterprises.newPasswordPlaceholder")}
                     disabled={resetSubmitLoading}
                   />
                 </div>
@@ -1303,17 +1356,17 @@ export default function EnterprisesPage() {
                   <button
                     type="button"
                     onClick={() => setResetUser(null)}
-                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-750 text-xs font-mono text-slate-300 rounded cursor-pointer"
+                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-750 text-xs font-mono uppercase text-slate-300 rounded cursor-pointer"
                     disabled={resetSubmitLoading}
                   >
-                    CANCEL
+                    {t("common.cancel")}
                   </button>
                   <button
                     type="submit"
                     className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-xs font-mono text-white rounded cursor-pointer flex items-center gap-1 shadow-[0_0_15px_rgba(245,158,11,0.2)]"
                     disabled={resetSubmitLoading}
                   >
-                    {resetSubmitLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : "RESET NOW"}
+                    {resetSubmitLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : t("enterprises.resetNowBtn")}
                   </button>
                 </div>
               </form>
@@ -1329,14 +1382,16 @@ export default function EnterprisesPage() {
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="text-md font-bold font-mono text-destructive flex items-center gap-2">
                 <Trash2 className="text-destructive w-4 h-4" />
-                DELETE TENANT: {deleteTarget.name}
+                {t("enterprises.deleteTenantTitle", { name: deleteTarget.name })}
               </h3>
-              <button 
+              <button
+                type="button"
                 onClick={() => {
                   if (!deleteSubmitLoading) {
                     setDeleteTarget(null);
                   }
                 }}
+                aria-label={t("common.close")}
                 className="text-muted-foreground hover:text-foreground text-xl font-bold cursor-pointer"
                 disabled={deleteSubmitLoading}
               >
@@ -1352,9 +1407,11 @@ export default function EnterprisesPage() {
 
             <div className="space-y-3">
               <div className="p-3.5 bg-destructive/10 border border-destructive/20 text-destructive rounded-lg text-xs leading-relaxed font-mono">
-                <span className="font-bold text-red-500">WARNING:</span> Are you absolutely sure you want to completely delete <span className="font-bold text-slate-100">"{deleteTarget.name}"</span>?
+                <span className="font-bold text-red-500">{t("enterprises.deleteWarningPrefix")}</span>{" "}
+                {t("enterprises.deleteWarningBodyBefore")}{" "}
+                <span className="font-bold text-slate-100">&ldquo;{deleteTarget.name}&rdquo;</span>?
                 <br /><br />
-                This will drop all database tables, wipe all records, and delete the tenant from registry forever. This action is irreversible.
+                {t("enterprises.deleteWarningBodyAfter")}
               </div>
             </div>
 
@@ -1362,18 +1419,18 @@ export default function EnterprisesPage() {
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-750 text-xs font-mono text-slate-300 rounded cursor-pointer"
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-750 text-xs font-mono uppercase text-slate-300 rounded cursor-pointer"
                 disabled={deleteSubmitLoading}
               >
-                CANCEL
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
-                onClick={handleDeleteTenantSubmit}
+                onClick={() => void handleDeleteTenantSubmit()}
                 className="px-3 py-1.5 bg-destructive hover:bg-destructive/90 text-xs font-mono text-white rounded cursor-pointer flex items-center gap-1 shadow-[0_0_15px_rgba(239,68,68,0.2)]"
                 disabled={deleteSubmitLoading}
               >
-                {deleteSubmitLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : "DELETE FOREVER"}
+                {deleteSubmitLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : t("enterprises.deleteForeverBtn")}
               </button>
             </div>
           </div>
@@ -1382,7 +1439,7 @@ export default function EnterprisesPage() {
 
       {/* RNE DOCUMENT UPLOAD MODAL */}
       {rneUploadTarget && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-[60] animate-in fade-in duration-200"
           onClick={(e) => {
             if (e.target === e.currentTarget && !rneUploadLoading) {
@@ -1398,25 +1455,26 @@ export default function EnterprisesPage() {
             <div className="flex items-start justify-between pb-4 border-b border-slate-800">
               <div className="flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center p-1.5 shrink-0 shadow-inner">
-                  <img src="/images/rne-logo.png" alt="Logo RNE" className="h-7 w-auto object-contain" />
+                  <Image src="/images/rne-logo.png" alt="Logo RNE" width={28} height={28} className="h-7 w-auto object-contain" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 id="rne-modal-title" className="text-base font-bold text-slate-100">
-                      Document RNE
+                      {t("enterprises.rneModalTitle")}
                     </h3>
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                      Document officiel
+                      {t("enterprises.rneOfficialBadge")}
                     </span>
                   </div>
                   <p className="text-xs text-slate-300 font-medium mt-0.5">
-                    Entreprise : <span className="text-slate-100 font-semibold">{rneUploadTarget.name}</span>
+                    {t("enterprises.rneEnterpriseLabel")}{" "}
+                    <span className="text-slate-100 font-semibold">{rneUploadTarget.name}</span>
                     <span className="font-mono text-muted-foreground text-[11px] ml-1.5">
-                      (ID: {rneUploadTarget.id.toString().padStart(4, "0")})
+                      ({t("enterprises.idPrefix", { id: rneUploadTarget.id.toString().padStart(4, "0") })})
                     </span>
                   </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Ajoutez le document PDF du Registre National des Entreprises.
+                    {t("enterprises.rneModalSubtitle")}
                   </p>
                 </div>
               </div>
@@ -1426,13 +1484,12 @@ export default function EnterprisesPage() {
                 onClick={closeRneModal}
                 disabled={rneUploadLoading}
                 className="text-slate-400 hover:text-slate-100 p-1.5 rounded-lg hover:bg-slate-800/80 transition-colors disabled:opacity-50 cursor-pointer"
-                aria-label="Fermer"
+                aria-label={t("common.close")}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Error Alert */}
             {rneUploadError && (
               <div className="p-3.5 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-2.5 text-xs text-red-400 animate-in fade-in duration-200">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
@@ -1440,7 +1497,6 @@ export default function EnterprisesPage() {
               </div>
             )}
 
-            {/* Success Alert */}
             {rneUploadSuccess && (
               <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-start gap-2.5 text-xs text-emerald-400 animate-in fade-in duration-200">
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
@@ -1448,7 +1504,6 @@ export default function EnterprisesPage() {
               </div>
             )}
 
-            {/* Upload Zone or Selected File State */}
             <div className="space-y-3">
               {!rneSelectedFile ? (
                 <label
@@ -1466,13 +1521,14 @@ export default function EnterprisesPage() {
                       <UploadCloud className="w-6 h-6" />
                     </div>
                     <p className="mb-1 text-sm font-semibold text-slate-200">
-                      <span className="text-cyan-400 underline underline-offset-2">Cliquez pour téléverser</span> le PDF RNE
+                      <span className="text-cyan-400 underline underline-offset-2">{t("enterprises.rneClickToUpload")}</span>{" "}
+                      {t("enterprises.rnePdfLabel")}
                     </p>
                     <p className="text-xs text-slate-400 mt-1">
-                      ou glissez-déposez le fichier ici
+                      {t("enterprises.rneOrDragDrop")}
                     </p>
                     <p className="text-[11px] text-slate-500 font-mono mt-2">
-                      Format PDF uniquement (max. 15 Mo)
+                      {t("enterprises.rnePdfOnlyHint")}
                     </p>
                   </div>
                   <input
@@ -1498,8 +1554,8 @@ export default function EnterprisesPage() {
                         <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                       </div>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        <span className="font-mono tabular-nums">{rneFileSize}</span> •{" "}
-                        <span className="text-emerald-400 font-medium">Document PDF prêt à être envoyé</span>
+                        <span className="font-mono tabular-nums">{formatFileSize(rneFileBytes)}</span> •{" "}
+                        <span className="text-emerald-400 font-medium">{t("enterprises.rneReadyToSend")}</span>
                       </p>
                     </div>
                   </div>
@@ -1509,7 +1565,7 @@ export default function EnterprisesPage() {
                     onClick={handleRemoveRneSelection}
                     disabled={rneUploadLoading}
                     className="text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg p-2 transition-all cursor-pointer shrink-0 ml-2 active:scale-[0.96]"
-                    title="Supprimer / Remplacer le fichier"
+                    title={t("enterprises.rneRemoveReplaceTooltip")}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1525,24 +1581,24 @@ export default function EnterprisesPage() {
                 disabled={rneUploadLoading}
                 className="px-4 py-2 bg-slate-800 hover:bg-slate-750 text-slate-300 rounded-lg text-xs font-semibold cursor-pointer transition-colors active:scale-[0.96] disabled:opacity-50"
               >
-                Annuler
+                {t("common.cancel")}
               </button>
 
               <button
                 type="button"
-                onClick={handleUploadRneSubmit}
+                onClick={() => void handleUploadRneSubmit()}
                 disabled={!rneSelectedFile || rneUploadLoading}
                 className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-2 transition-all shadow-[0_0_15px_rgba(6,182,212,0.25)] active:scale-[0.96]"
               >
                 {rneUploadLoading ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Téléversement en cours...</span>
+                    <span>{t("enterprises.rneUploading")}</span>
                   </>
                 ) : (
                   <>
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Téléverser le document</span>
+                    <span>{t("enterprises.rneUploadDocumentBtn")}</span>
                   </>
                 )}
               </button>
@@ -1550,7 +1606,6 @@ export default function EnterprisesPage() {
           </div>
         </div>
       )}
-
     </div>
   );
 }

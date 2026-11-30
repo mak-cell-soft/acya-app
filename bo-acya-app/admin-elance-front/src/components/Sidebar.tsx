@@ -1,21 +1,21 @@
 "use client";
 
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useState, useEffect } from 'react';
-import { 
-  Lock, 
-  X, 
-  Key, 
-  Loader2, 
-  ChevronLeft, 
-  ChevronRight, 
-  ChevronDown, 
-  LayoutDashboard, 
-  Shield, 
-  CreditCard, 
-  Activity, 
-  ClipboardList, 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, useEffect } from "react";
+import {
+  Lock,
+  X,
+  Key,
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  LayoutDashboard,
+  Shield,
+  CreditCard,
+  Activity,
+  ClipboardList,
   Settings,
   Eye,
   EyeOff,
@@ -24,30 +24,32 @@ import {
   Sparkles,
   Flame,
   Ticket
-} from 'lucide-react';
+} from "lucide-react";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { t } = useI18n();
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'username' | 'password'>('username');
-  
-  const [username, setUsername] = useState('admin');
-  const [newUsernameInput, setNewUsernameInput] = useState('');
-  
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [activeTab, setActiveTab] = useState<"username" | "password">("username");
+
+  const [username, setUsername] = useState("admin");
+  const [newUsernameInput, setNewUsernameInput] = useState("");
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
 
-  const isMobileActive = pathname.startsWith('/mobile');
+  const isMobileActive = pathname.startsWith("/mobile");
   const [isMobileExpanded, setIsMobileExpanded] = useState(true);
 
   const toggleMobileExpanded = () => {
@@ -78,11 +80,11 @@ export default function Sidebar() {
 
   const handleUpdateUsername = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setSuccess('');
+    setError("");
+    setSuccess("");
 
     if (!newUsernameInput || newUsernameInput.trim().length < 3) {
-      setError("Le nom d'utilisateur doit contenir au moins 3 caractères");
+      setError(t("credentials.usernameMinLength"));
       return;
     }
 
@@ -92,7 +94,7 @@ export default function Sidebar() {
       const token = localStorage.getItem("token");
       const res = await fetch("/api/auth/update-username", {
         method: "POST",
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
           "Authorization": token ? `Bearer ${token}` : ""
         },
@@ -101,7 +103,7 @@ export default function Sidebar() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Échec de la mise à jour du nom d'utilisateur");
+        throw new Error(data.error || t("credentials.usernameUpdateFailed"));
       }
 
       if (data.username) {
@@ -112,13 +114,13 @@ export default function Sidebar() {
         localStorage.setItem("token", data.token);
       }
 
-      setSuccess("Nom d'utilisateur mis à jour avec succès");
+      setSuccess(t("credentials.usernameUpdateSuccess"));
       setTimeout(() => {
         setIsPasswordOpen(false);
-        setSuccess('');
+        setSuccess("");
       }, 1500);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(err instanceof Error ? err.message : t("common.errorOccurred"));
     } finally {
       setLoading(false);
     }
@@ -126,19 +128,19 @@ export default function Sidebar() {
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setSuccess('');
+    setError("");
+    setSuccess("");
 
     if (!currentPassword) {
-      setError('Current password is required');
+      setError(t("credentials.currentPasswordRequired"));
       return;
     }
     if (newPassword.length < 12) {
-      setError('New password must be at least 12 characters long');
+      setError(t("credentials.newPasswordMinLength"));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('New passwords do not match');
+      setError(t("credentials.passwordsDoNotMatch"));
       return;
     }
 
@@ -149,7 +151,7 @@ export default function Sidebar() {
       const apiBase = process.env.NEXT_PUBLIC_API_URL || "/api/";
       const res = await fetch(`${apiBase}admin/auth/update-password`, {
         method: "POST",
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`
         },
@@ -158,26 +160,26 @@ export default function Sidebar() {
 
       if (!res.ok) {
         const text = await res.text();
-        throw new Error(text || "Failed to update password");
+        throw new Error(text || t("credentials.passwordUpdateFailed"));
       }
 
-      setSuccess('Password updated successfully');
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      setSuccess(t("credentials.passwordUpdateSuccess"));
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
       setTimeout(() => {
         setIsPasswordOpen(false);
-        setSuccess('');
+        setSuccess("");
       }, 1500);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(err instanceof Error ? err.message : t("common.errorOccurred"));
     } finally {
       setLoading(false);
     }
   };
 
   const getLinkClasses = (href: string) => {
-    const isActive = href === '/' ? pathname === '/' : pathname.startsWith(href);
+    const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
     const base = "flex items-center rounded-md text-sm transition-all duration-200 border";
     const layout = (mounted && isCollapsed) ? "justify-center p-2.5" : "gap-3 px-3 py-2.5";
     const colors = isActive
@@ -196,7 +198,7 @@ export default function Sidebar() {
   };
 
   const getSubLinkClasses = (href: string) => {
-    const isActive = href === '/' ? pathname === '/' : pathname.startsWith(href);
+    const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
     const base = "flex items-center rounded-md transition-all duration-200 border cursor-pointer";
     const layout = (mounted && isCollapsed) ? "justify-center p-2 w-9 h-9" : "gap-2.5 px-2.5 py-2 text-xs";
     const colors = isActive
@@ -206,8 +208,8 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className={`border-r border-border bg-card flex flex-col h-full shrink-0 transition-all duration-300 ${isCollapsed ? 'w-16' : 'w-64'}`}>
-      <div className={`h-16 flex items-center justify-between border-b border-border px-4 ${isCollapsed ? 'justify-center' : ''}`}>
+    <aside className={`border-r border-border bg-card flex flex-col h-full shrink-0 transition-all duration-300 ${isCollapsed ? "w-16" : "w-64"}`}>
+      <div className={`h-16 flex items-center justify-between border-b border-border px-4 ${isCollapsed ? "justify-center" : ""}`}>
         {(!isCollapsed || !mounted) && (
           <div className="flex items-center gap-3 overflow-hidden select-none">
             <svg className="w-7 h-7 shrink-0" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -257,34 +259,35 @@ export default function Sidebar() {
         <button
           type="button"
           onClick={toggleCollapse}
+          aria-label={t("nav.toggleSidebar")}
           className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer select-none"
         >
           {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
       </div>
-      
+
       <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
         {(!isCollapsed || !mounted) && (
           <div className="text-[10px] uppercase text-muted-foreground font-mono font-bold tracking-wider mb-2 mt-4 px-3 select-none">
-            Command Core
+            {t("nav.commandCore")}
           </div>
         )}
-        <Link 
-          href="/" 
-          className={getLinkClasses('/')}
-          title={isCollapsed ? "Overview" : undefined}
+        <Link
+          href="/"
+          className={getLinkClasses("/")}
+          title={isCollapsed ? t("nav.overview") : undefined}
         >
           <LayoutDashboard className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Overview</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.overview")}</span>}
         </Link>
-        
-        <Link 
-          href="/enterprises" 
-          className={getLinkClasses('/enterprises')}
-          title={isCollapsed ? "Enterprises Registry" : undefined}
+
+        <Link
+          href="/enterprises"
+          className={getLinkClasses("/enterprises")}
+          title={isCollapsed ? t("nav.enterprises") : undefined}
         >
           <Shield className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Enterprises Registry</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.enterprises")}</span>}
         </Link>
 
         <div className="space-y-1">
@@ -292,18 +295,18 @@ export default function Sidebar() {
             type="button"
             onClick={toggleMobileExpanded}
             className={getMobileParentClasses()}
-            title={isCollapsed ? "Mobile Management" : undefined}
+            title={isCollapsed ? t("nav.mobileManagement") : undefined}
             aria-expanded={isMobileExpanded}
           >
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <Smartphone className="w-4.5 h-4.5 shrink-0" />
-              {(!isCollapsed || !mounted) && <span>Mobile Management</span>}
+              {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.mobileManagement")}</span>}
             </div>
             {(!isCollapsed || !mounted) && (
               <ChevronDown
                 className={`w-4 h-4 transition-transform duration-200 shrink-0 ${
-                  isMobileExpanded ? 'rotate-180' : ''
-                } ${isMobileActive ? 'text-primary' : 'text-muted-foreground'}`}
+                  isMobileExpanded ? "rotate-180" : ""
+                } ${isMobileActive ? "text-primary" : "text-muted-foreground"}`}
               />
             )}
           </button>
@@ -318,104 +321,104 @@ export default function Sidebar() {
             >
               <Link
                 href="/mobile/firebase"
-                className={getSubLinkClasses('/mobile/firebase')}
-                title={isCollapsed ? "Firebase Apps" : undefined}
+                className={getSubLinkClasses("/mobile/firebase")}
+                title={isCollapsed ? t("nav.firebaseApps") : undefined}
               >
                 <Flame className="w-4 h-4 shrink-0 text-orange-400" />
-                {(!isCollapsed || !mounted) && <span>Firebase Apps</span>}
+                {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.firebaseApps")}</span>}
               </Link>
 
               <Link
                 href="/mobile/builds"
-                className={getSubLinkClasses('/mobile/builds')}
-                title={isCollapsed ? "Mobile Builds" : undefined}
+                className={getSubLinkClasses("/mobile/builds")}
+                title={isCollapsed ? t("nav.mobileBuilds") : undefined}
               >
                 <Smartphone className="w-4 h-4 shrink-0" />
-                {(!isCollapsed || !mounted) && <span>Mobile Builds</span>}
+                {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.mobileBuilds")}</span>}
               </Link>
 
               <Link
                 href="/mobile/releases"
-                className={getSubLinkClasses('/mobile/releases')}
-                title={isCollapsed ? "Mobile Releases" : undefined}
+                className={getSubLinkClasses("/mobile/releases")}
+                title={isCollapsed ? t("nav.mobileReleases") : undefined}
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
-                {(!isCollapsed || !mounted) && <span>Mobile Releases</span>}
+                {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.mobileReleases")}</span>}
               </Link>
             </div>
           )}
         </div>
 
         <Link
-          href="/billing" 
-          className={getLinkClasses('/billing')}
-          title={isCollapsed ? "Billing & Invoices" : undefined}
+          href="/billing"
+          className={getLinkClasses("/billing")}
+          title={isCollapsed ? t("nav.billing") : undefined}
         >
           <CreditCard className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Billing & Invoices</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.billing")}</span>}
         </Link>
 
-        <Link 
-          href="/monitoring" 
-          className={getLinkClasses('/monitoring')}
-          title={isCollapsed ? "Monitoring & Resource Stats" : undefined}
+        <Link
+          href="/monitoring"
+          className={getLinkClasses("/monitoring")}
+          title={isCollapsed ? t("nav.monitoring") : undefined}
         >
           <Activity className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Monitoring & Resource Stats</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.monitoring")}</span>}
         </Link>
 
-        <Link 
-          href="/audit-logs" 
-          className={getLinkClasses('/audit-logs')}
-          title={isCollapsed ? "Audit Logs" : undefined}
+        <Link
+          href="/audit-logs"
+          className={getLinkClasses("/audit-logs")}
+          title={isCollapsed ? t("nav.auditLogs") : undefined}
         >
           <ClipboardList className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Audit Logs</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.auditLogs")}</span>}
         </Link>
 
-        <Link 
-          href="/email-logs" 
-          className={getLinkClasses('/email-logs')}
-          title={isCollapsed ? "Email Logs" : undefined}
+        <Link
+          href="/email-logs"
+          className={getLinkClasses("/email-logs")}
+          title={isCollapsed ? t("nav.emailLogs") : undefined}
         >
           <Mail className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Email Logs</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.emailLogs")}</span>}
         </Link>
 
-        <Link 
-          href="/support-tickets" 
-          className={getLinkClasses('/support-tickets')}
-          title={isCollapsed ? "Support Tickets" : undefined}
+        <Link
+          href="/support-tickets"
+          className={getLinkClasses("/support-tickets")}
+          title={isCollapsed ? t("nav.supportTickets") : undefined}
         >
           <Ticket className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Support Tickets</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.supportTickets")}</span>}
         </Link>
 
         {(!isCollapsed || !mounted) && (
           <div className="text-[10px] uppercase text-muted-foreground font-mono font-bold tracking-wider mb-2 mt-6 px-3 select-none">
-            System
+            {t("nav.systemSection")}
           </div>
         )}
-        <Link 
-          href="/settings" 
-          className={getLinkClasses('/settings')}
-          title={isCollapsed ? "Settings" : undefined}
+        <Link
+          href="/settings"
+          className={getLinkClasses("/settings")}
+          title={isCollapsed ? t("nav.settings") : undefined}
         >
           <Settings className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span>Settings</span>}
+          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.settings")}</span>}
         </Link>
       </nav>
-      
-      <div className={`p-3 border-t border-border ${isCollapsed ? 'flex justify-center' : ''}`}>
+
+      <div className={`p-3 border-t border-border ${isCollapsed ? "flex justify-center" : ""}`}>
         <button
           type="button"
           onClick={() => {
-            setError('');
-            setSuccess('');
+            setError("");
+            setSuccess("");
             setIsPasswordOpen(true);
           }}
-          className={`flex items-center rounded-lg hover:bg-secondary transition-colors cursor-pointer group ${isCollapsed ? 'justify-center p-1.5' : 'gap-3 px-3 py-2 w-full text-left'}`}
-          title={isCollapsed ? "SA Credentials" : undefined}
+          className={`flex items-center rounded-lg hover:bg-secondary transition-colors cursor-pointer group ${isCollapsed ? "justify-center p-1.5" : "gap-3 px-3 py-2 w-full text-left"}`}
+          title={isCollapsed ? t("nav.saCredentials") : undefined}
         >
           <div className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center font-mono text-xs group-hover:bg-primary group-hover:text-primary-foreground transition-colors shrink-0 uppercase font-bold">
             {username.slice(0, 2)}
@@ -423,7 +426,7 @@ export default function Sidebar() {
           {(!isCollapsed || !mounted) && (
             <>
               <div className="flex flex-col flex-1 overflow-hidden">
-                <span className="text-sm font-medium leading-none group-hover:text-primary transition-colors truncate">Super Admin</span>
+                <span className="text-sm font-medium leading-none group-hover:text-primary transition-colors truncate">{t("nav.superAdmin")}</span>
                 <span className="text-xs text-muted-foreground mt-1 font-mono truncate">@{username}</span>
               </div>
               <Lock className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
@@ -435,43 +438,44 @@ export default function Sidebar() {
       {isPasswordOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 w-full max-w-md space-y-5 shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
-            <button 
+            <button
               type="button"
               onClick={() => {
                 setIsPasswordOpen(false);
-                setError('');
-                setSuccess('');
+                setError("");
+                setSuccess("");
               }}
+              aria-label={t("common.close")}
               className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition-colors rounded-full p-1 bg-zinc-800/50 hover:bg-zinc-800"
             >
               <X className="w-4 h-4" />
             </button>
-            
+
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
                 <Key className="w-5 h-5 text-primary" />
                 <h3 className="text-lg font-bold font-mono tracking-tight text-gradient bg-clip-text text-transparent bg-gradient-to-r from-primary to-cyan-400">
-                  SYSTEM CREDENTIALS
+                  {t("credentials.title")}
                 </h3>
               </div>
-              <p className="text-xs text-muted-foreground">Modify the system operator username or password</p>
+              <p className="text-xs text-muted-foreground">{t("credentials.subtitle")}</p>
             </div>
 
             {/* Tab switcher */}
             <div className="flex bg-zinc-800/50 p-1 rounded-xl border border-zinc-800 text-xs font-mono">
               <button
                 type="button"
-                onClick={() => { setActiveTab('username'); setError(''); setSuccess(''); }}
-                className={`flex-1 py-2 rounded-lg transition-all text-center ${activeTab === 'username' ? 'bg-primary text-primary-foreground font-bold shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                onClick={() => { setActiveTab("username"); setError(""); setSuccess(""); }}
+                className={`flex-1 py-2 rounded-lg transition-all text-center ${activeTab === "username" ? "bg-primary text-primary-foreground font-bold shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
-                USERNAME
+                {t("credentials.tabUsername")}
               </button>
               <button
                 type="button"
-                onClick={() => { setActiveTab('password'); setError(''); setSuccess(''); }}
-                className={`flex-1 py-2 rounded-lg transition-all text-center ${activeTab === 'password' ? 'bg-primary text-primary-foreground font-bold shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                onClick={() => { setActiveTab("password"); setError(""); setSuccess(""); }}
+                className={`flex-1 py-2 rounded-lg transition-all text-center ${activeTab === "password" ? "bg-primary text-primary-foreground font-bold shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
-                PASSWORD
+                {t("credentials.tabPassword")}
               </button>
             </div>
 
@@ -487,11 +491,11 @@ export default function Sidebar() {
               </div>
             )}
 
-            {activeTab === 'username' ? (
+            {activeTab === "username" ? (
               <form onSubmit={handleUpdateUsername} className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-xs font-mono uppercase text-muted-foreground font-medium">
-                    Current Username
+                    {t("credentials.currentUsername")}
                   </label>
                   <input
                     type="text"
@@ -503,7 +507,7 @@ export default function Sidebar() {
 
                 <div className="space-y-1">
                   <label className="text-xs font-mono uppercase text-muted-foreground font-medium">
-                    New Username
+                    {t("credentials.newUsername")}
                   </label>
                   <input
                     type="text"
@@ -512,18 +516,18 @@ export default function Sidebar() {
                     className="w-full px-4 py-2.5 bg-zinc-850 border border-zinc-800 rounded-lg text-sm font-mono focus:outline-none focus:border-primary focus:shadow-[0_0_0_2px_rgba(16,185,129,0.15)] transition-[border-color,box-shadow] text-foreground"
                     value={newUsernameInput}
                     onChange={(e) => setNewUsernameInput(e.target.value)}
-                    placeholder="e.g. admin_operator"
+                    placeholder={t("credentials.usernamePlaceholder")}
                   />
-                  <p className="text-[11px] text-muted-foreground font-mono">Min 3 characters. Alphanumeric, dots, hyphens, and underscores only.</p>
+                  <p className="text-[11px] text-muted-foreground font-mono">{t("credentials.usernameHint")}</p>
                 </div>
 
                 <div className="flex items-center justify-end gap-3 pt-2">
                   <button
                     type="button"
                     onClick={() => setIsPasswordOpen(false)}
-                    className="px-4 py-2 text-xs font-mono bg-zinc-800 text-muted-foreground rounded-lg hover:bg-zinc-700 active:scale-[0.96] transition-[transform,background-color] cursor-pointer"
+                    className="px-4 py-2 text-xs font-mono uppercase bg-zinc-800 text-muted-foreground rounded-lg hover:bg-zinc-700 active:scale-[0.96] transition-[transform,background-color] cursor-pointer"
                   >
-                    CANCEL
+                    {t("common.cancel")}
                   </button>
                   <button
                     type="submit"
@@ -531,7 +535,7 @@ export default function Sidebar() {
                     className="px-4 py-2 text-xs font-mono bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 active:scale-[0.96] transition-[transform,background-color] flex items-center gap-1.5 cursor-pointer select-none"
                   >
                     {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    UPDATE USERNAME
+                    {t("credentials.updateUsername")}
                   </button>
                 </div>
               </form>
@@ -539,7 +543,7 @@ export default function Sidebar() {
               <form onSubmit={handleUpdatePassword} className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-xs font-mono uppercase text-muted-foreground font-medium">
-                    Current Password
+                    {t("credentials.currentPassword")}
                   </label>
                   <div className="relative flex items-center">
                     <input
@@ -556,7 +560,7 @@ export default function Sidebar() {
                       type="button"
                       onClick={() => setShowCurrentPassword(!showCurrentPassword)}
                       className="absolute right-1 p-2 text-muted-foreground hover:text-foreground transition-[color,transform] active:scale-[0.96] rounded-md flex items-center justify-center cursor-pointer min-w-[40px] min-h-[40px]"
-                      aria-label={showCurrentPassword ? "Hide current password" : "Show current password"}
+                      aria-label={showCurrentPassword ? t("credentials.hideCurrentPassword") : t("credentials.showCurrentPassword")}
                     >
                       {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -565,7 +569,7 @@ export default function Sidebar() {
 
                 <div className="space-y-1">
                   <label className="text-xs font-mono uppercase text-muted-foreground font-medium">
-                    New Password
+                    {t("credentials.newPassword")}
                   </label>
                   <div className="relative flex items-center">
                     <input
@@ -576,13 +580,13 @@ export default function Sidebar() {
                       className="w-full pl-4 pr-11 py-2.5 bg-zinc-850 border border-zinc-800 rounded-lg text-sm focus:outline-none focus:border-primary focus:shadow-[0_0_0_2px_rgba(16,185,129,0.15)] transition-[border-color,box-shadow] text-foreground"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Min 12 characters"
+                      placeholder={t("credentials.newPasswordPlaceholder")}
                     />
                     <button
                       type="button"
                       onClick={() => setShowNewPassword(!showNewPassword)}
                       className="absolute right-1 p-2 text-muted-foreground hover:text-foreground transition-[color,transform] active:scale-[0.96] rounded-md flex items-center justify-center cursor-pointer min-w-[40px] min-h-[40px]"
-                      aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+                      aria-label={showNewPassword ? t("credentials.hideNewPassword") : t("credentials.showNewPassword")}
                     >
                       {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -591,7 +595,7 @@ export default function Sidebar() {
 
                 <div className="space-y-1">
                   <label className="text-xs font-mono uppercase text-muted-foreground font-medium">
-                    Confirm New Password
+                    {t("credentials.confirmNewPassword")}
                   </label>
                   <div className="relative flex items-center">
                     <input
@@ -608,7 +612,7 @@ export default function Sidebar() {
                       type="button"
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                       className="absolute right-1 p-2 text-muted-foreground hover:text-foreground transition-[color,transform] active:scale-[0.96] rounded-md flex items-center justify-center cursor-pointer min-w-[40px] min-h-[40px]"
-                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                      aria-label={showConfirmPassword ? t("credentials.hideConfirmPassword") : t("credentials.showConfirmPassword")}
                     >
                       {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -619,9 +623,9 @@ export default function Sidebar() {
                   <button
                     type="button"
                     onClick={() => setIsPasswordOpen(false)}
-                    className="px-4 py-2 text-xs font-mono bg-zinc-800 text-muted-foreground rounded-lg hover:bg-zinc-700 active:scale-[0.96] transition-[transform,background-color] cursor-pointer"
+                    className="px-4 py-2 text-xs font-mono uppercase bg-zinc-800 text-muted-foreground rounded-lg hover:bg-zinc-700 active:scale-[0.96] transition-[transform,background-color] cursor-pointer"
                   >
-                    CANCEL
+                    {t("common.cancel")}
                   </button>
                   <button
                     type="submit"
@@ -629,7 +633,7 @@ export default function Sidebar() {
                     className="px-4 py-2 text-xs font-mono bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 active:scale-[0.96] transition-[transform,background-color] flex items-center gap-1.5 cursor-pointer select-none"
                   >
                     {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    UPDATE PASSWORD
+                    {t("credentials.updatePassword")}
                   </button>
                 </div>
               </form>

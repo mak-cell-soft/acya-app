@@ -32,7 +32,7 @@ export async function apiFetch(endpoint: string, options: RequestInit = {}) {
     localStorage.removeItem("token");
     localStorage.removeItem("username");
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    window.location.href = "/login";
+    window.location.replace("/login");
   }
 
   return response;

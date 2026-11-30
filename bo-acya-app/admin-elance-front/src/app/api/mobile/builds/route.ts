@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     return NextResponse.json(sanitizedBuild, { status: 201 });
   } catch (error: unknown) {
     console.error("Error in POST /api/mobile/builds:", error);
-    const statusCode = (error as any)?.statusCode || 500;
+    const statusCode = (error as { statusCode?: number })?.statusCode || 500;
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to create mobile build." },
       { status: statusCode }

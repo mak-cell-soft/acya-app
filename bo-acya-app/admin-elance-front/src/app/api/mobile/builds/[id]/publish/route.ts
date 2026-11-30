@@ -23,7 +23,7 @@ export async function POST(
     return NextResponse.json(release);
   } catch (error: unknown) {
     console.error("Error in POST /api/mobile/builds/[id]/publish:", error);
-    const statusCode = (error as any)?.statusCode || 500;
+    const statusCode = (error as { statusCode?: number })?.statusCode || 500;
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to publish release." },
       { status: statusCode }

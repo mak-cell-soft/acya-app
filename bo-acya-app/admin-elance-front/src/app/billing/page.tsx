@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import {
   CreditCard,
   PlusCircle,
@@ -20,6 +20,7 @@ import {
   Power,
   Sliders,
 } from "lucide-react";
+import { useI18n } from "@/i18n/I18nProvider";
 
 interface Enterprise {
   id: number;
@@ -117,20 +118,15 @@ function resolveRecordCurrency(currency?: string | null): string {
 }
 
 /**
- * Formats a monetary value using exact integer millimes arithmetic (avoiding floating-point drift)
- * and standard 3-decimal TND precision (or 2-decimal precision for historical EUR/USD records).
+ * Formats a raw input string with exact integer millimes arithmetic (3 decimals for TND,
+ * 2 decimals for historical EUR/USD records) for numeric form fields.
  */
-function formatTnd(amount: number | undefined | null): string {
-  const safeVal = typeof amount === "number" && !isNaN(amount) ? amount : 0;
-  const millimes = Math.round(safeVal * 1000);
-  return (millimes / 1000).toFixed(3);
-}
-
-function formatMoney(amount: number | undefined | null, currency?: string | null): string {
+function formatRawInputAmount(amount: number | undefined | null, currency?: string | null): string {
   const curr = resolveRecordCurrency(currency);
   const safeVal = typeof amount === "number" && !isNaN(amount) ? amount : 0;
   if (curr === OFFICIAL_CURRENCY) {
-    return formatTnd(safeVal);
+    const millimes = Math.round(safeVal * 1000);
+    return (millimes / 1000).toFixed(3);
   }
   const cents = Math.round(safeVal * 100);
   return (cents / 100).toFixed(2);
@@ -179,6 +175,7 @@ function getStatusBadgeClasses(status: string): string {
 }
 
 export default function BillingPage() {
+  const { t, tStatus, formatCurrency, formatDate, formatNumber } = useI18n();
   const [enterprises, setEnterprises] = useState<Enterprise[]>([]);
   const [selectedEnt, setSelectedEnt] = useState<Enterprise | null>(null);
   const [loading, setLoading] = useState(true);
@@ -223,15 +220,15 @@ export default function BillingPage() {
   const [showAccessConfirmModal, setShowAccessConfirmModal] = useState(false);
   const [accessActionSubmitting, setAccessActionSubmitting] = useState(false);
 
-  const getHeaders = () => {
+  const getHeaders = useCallback(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     return {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     };
-  };
+  }, []);
 
-  const fetchEnterprises = async () => {
+  const fetchEnterprises = useCallback(async () => {
     setLoading(true);
     try {
       const apiBase = process.env.NEXT_PUBLIC_API_URL || "/api/";
@@ -239,20 +236,18 @@ export default function BillingPage() {
         headers: getHeaders(),
       });
       if (res.ok) {
-        const data = await res.json();
+        const data: Enterprise[] = await res.json();
         setEnterprises(data);
-        if (data.length > 0 && !selectedEnt) {
-          setSelectedEnt(data[0]);
-        }
+        setSelectedEnt((prev) => (prev ? prev : data.length > 0 ? data[0] : null));
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch enterprises.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("billing.fetchEnterprisesError"));
     } finally {
       setLoading(false);
     }
-  };
+  }, [getHeaders, t]);
 
-  const fetchDetails = async (entId: number) => {
+  const fetchDetails = useCallback(async (entId: number) => {
     setDetailLoading(true);
     try {
       const apiBase = process.env.NEXT_PUBLIC_API_URL || "/api/";
@@ -300,19 +295,41 @@ export default function BillingPage() {
     } finally {
       setDetailLoading(false);
     }
-  };
+  }, [getHeaders]);
 
   useEffect(() => {
-    fetchEnterprises();
-  }, []);
+    const timer = setTimeout(() => {
+      void fetchEnterprises();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchEnterprises]);
 
+  const selectedEntId = selectedEnt?.id;
   useEffect(() => {
-    if (selectedEnt) {
-      setError("");
-      setSuccessMessage("");
-      fetchDetails(selectedEnt.id);
+    if (selectedEntId) {
+      const timer = setTimeout(() => {
+        setError("");
+        setSuccessMessage("");
+        void fetchDetails(selectedEntId);
+      }, 0);
+      return () => clearTimeout(timer);
     }
-  }, [selectedEnt?.id]);
+  }, [selectedEntId, fetchDetails]);
+
+  const formatPaymentMethod = (method: string) => {
+    switch (method) {
+      case "WireTransfer":
+        return t("billing.methodWireTransfer");
+      case "CreditCard":
+        return t("billing.methodCreditCard");
+      case "Check":
+        return t("billing.methodCheck");
+      case "Cash":
+        return t("billing.methodCash");
+      default:
+        return method;
+    }
+  };
 
   // Computed summary metrics (fallbacks when summary endpoint is not populated yet)
   // Never combine different currencies into the TND outstanding balance.
@@ -371,14 +388,14 @@ export default function BillingPage() {
     e.preventDefault();
     if (!selectedEnt) return;
 
-    const parsedPrice = Number(planPrice);
+    const parsedPrice = Number(planPrice.replace(",", "."));
     const parsedDays = parseInt(durationDays, 10);
     if (isNaN(parsedPrice) || parsedPrice < 0) {
-      setError("Subscription price in TND must be a valid non-negative amount.");
+      setError(t("billing.priceValidationError"));
       return;
     }
     if (isNaN(parsedDays) || parsedDays <= 0) {
-      setError("Duration must be at least 1 day.");
+      setError(t("billing.durationValidationError"));
       return;
     }
 
@@ -401,7 +418,7 @@ export default function BillingPage() {
 
       if (!res.ok) {
         const msg = await res.text();
-        throw new Error(msg || "Plan transition failed.");
+        throw new Error(msg || t("billing.planTransitionFailed"));
       }
 
       setEnterprises(
@@ -410,10 +427,15 @@ export default function BillingPage() {
         )
       );
       setSelectedEnt({ ...selectedEnt, plan: newPlan, currency: OFFICIAL_CURRENCY });
-      setSuccessMessage(`Subscription updated to ${newPlan.toUpperCase()} (${formatTnd(parsedPrice)} ${OFFICIAL_CURRENCY}).`);
+      setSuccessMessage(
+        t("billing.planUpdateSuccess", {
+          plan: newPlan.toUpperCase(),
+          amount: formatCurrency(parsedPrice, OFFICIAL_CURRENCY),
+        })
+      );
       await fetchDetails(selectedEnt.id);
-    } catch (err: any) {
-      setError(err.message || "Plan update failed.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("billing.planUpdateFailed"));
     } finally {
       setPlanSubmitting(false);
     }
@@ -423,14 +445,14 @@ export default function BillingPage() {
     e.preventDefault();
     if (!selectedEnt) return;
 
-    const parsedAmount = Number(invoiceAmount);
+    const parsedAmount = Number(invoiceAmount.replace(",", "."));
     const parsedDueDays = parseInt(invoiceDueDays, 10);
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setError("Invoice amount in TND must be greater than zero.");
+      setError(t("billing.invoiceAmountValidationError"));
       return;
     }
     if (isNaN(parsedDueDays) || parsedDueDays < 0) {
-      setError("Due period days must be a non-negative integer.");
+      setError(t("billing.invoiceDueDaysValidationError"));
       return;
     }
 
@@ -452,17 +474,20 @@ export default function BillingPage() {
 
       if (!res.ok) {
         const msg = await res.text();
-        throw new Error(msg || "Invoice creation failed.");
+        throw new Error(msg || t("billing.invoiceCreateFailed"));
       }
 
       const createdInv: Invoice = await res.json();
       setInvoiceAmount("100.000");
       setSuccessMessage(
-        `Invoice ${createdInv.invoiceNumber} generated for ${formatTnd(createdInv.amount)} ${OFFICIAL_CURRENCY}.`
+        t("billing.invoiceGeneratedSuccess", {
+          number: createdInv.invoiceNumber,
+          amount: formatCurrency(createdInv.amount, OFFICIAL_CURRENCY),
+        })
       );
       await fetchDetails(selectedEnt.id);
-    } catch (err: any) {
-      setError(err.message || "Invoice generation failed.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("billing.invoiceGenerateFailed"));
     } finally {
       setInvoiceSubmitting(false);
     }
@@ -473,23 +498,28 @@ export default function BillingPage() {
     const paid = getInvoicePaid(inv);
     const remaining = getInvoiceRemaining(inv);
     const invCurrency = resolveRecordCurrency(inv.currency);
+    const currencySuffix =
+      invCurrency === OFFICIAL_CURRENCY
+        ? ` (${t("common.tunisianDinar")})`
+        : t("billing.exportHistoricalRecord");
+
     const content = [
       "============================================================",
-      "               ACYA OMEGA — SAAS BILLING INVOICE            ",
+      t("billing.exportHeader"),
       "============================================================",
-      `Tenant Name      : ${selectedEnt.name}`,
-      `Tenant Identifier: ${selectedEnt.slug} (ID #${selectedEnt.id})`,
-      `Package Tier     : ${(selectedEnt.plan || "").toUpperCase()}`,
+      t("billing.exportTenantName", { value: selectedEnt.name }),
+      t("billing.exportTenantId", { slug: selectedEnt.slug, id: selectedEnt.id }),
+      t("billing.exportPackageTier", { value: (selectedEnt.plan || "").toUpperCase() }),
       "------------------------------------------------------------",
-      `Invoice Reference: ${inv.invoiceNumber}`,
-      `Billing Date     : ${new Date(inv.billingDate).toLocaleDateString()}`,
-      `Due Date         : ${new Date(inv.dueDate).toLocaleDateString()}`,
-      `Payment Status   : ${(inv.status || "UNPAID").toUpperCase()}`,
+      t("billing.exportInvoiceRef", { value: inv.invoiceNumber }),
+      t("billing.exportBillingDate", { value: formatDate(inv.billingDate) }),
+      t("billing.exportDueDate", { value: formatDate(inv.dueDate) }),
+      t("billing.exportPaymentStatus", { value: tStatus(inv.status || "UNPAID").toUpperCase() }),
       "------------------------------------------------------------",
-      `Total Amount     : ${formatMoney(inv.amount, invCurrency)} ${invCurrency}`,
-      `Amount Paid      : ${formatMoney(paid, invCurrency)} ${invCurrency}`,
-      `Remaining Balance: ${formatMoney(remaining, invCurrency)} ${invCurrency}`,
-      `Invoice Currency : ${invCurrency}${invCurrency === OFFICIAL_CURRENCY ? " (Tunisian Dinar)" : " (Historical Record)"}`,
+      t("billing.exportTotalAmount", { value: formatCurrency(inv.amount, invCurrency) }),
+      t("billing.exportAmountPaid", { value: formatCurrency(paid, invCurrency) }),
+      t("billing.exportRemainingBalance", { value: formatCurrency(remaining, invCurrency) }),
+      t("billing.exportInvoiceCurrency", { value: `${invCurrency}${currencySuffix}` }),
       "============================================================",
     ].join("\n");
 
@@ -510,14 +540,17 @@ export default function BillingPage() {
 
     const invCurrency = resolveRecordCurrency(selectedInvoice.currency);
     const remaining = getInvoiceRemaining(selectedInvoice);
-    const parsedPayment = Number(paymentAmount || remaining);
+    const parsedPayment = Number((paymentAmount || String(remaining)).replace(",", "."));
     if (isNaN(parsedPayment) || parsedPayment <= 0) {
-      setError("Payment amount must be strictly greater than zero.");
+      setError(t("billing.paymentAmountValidationError"));
       return;
     }
     if (Math.round(parsedPayment * 1000) > Math.round(remaining * 1000)) {
       setError(
-        `Payment amount (${formatMoney(parsedPayment, invCurrency)} ${invCurrency}) cannot exceed remaining invoice balance (${formatMoney(remaining, invCurrency)} ${invCurrency}).`
+        t("billing.paymentExceedsBalanceError", {
+          amount: formatCurrency(parsedPayment, invCurrency),
+          remaining: formatCurrency(remaining, invCurrency),
+        })
       );
       return;
     }
@@ -540,19 +573,22 @@ export default function BillingPage() {
 
       if (!res.ok) {
         const msg = await res.text();
-        throw new Error(msg || "Payment record failed.");
+        throw new Error(msg || t("billing.paymentRecordFailed"));
       }
 
       setSelectedInvoice(null);
       setPaymentAmount("");
       setTransactionId("");
       setSuccessMessage(
-        `Payment of ${formatMoney(parsedPayment, invCurrency)} ${invCurrency} recorded for ${selectedInvoice.invoiceNumber}.`
+        t("billing.paymentRecordedSuccess", {
+          amount: formatCurrency(parsedPayment, invCurrency),
+          number: selectedInvoice.invoiceNumber,
+        })
       );
 
       if (selectedEnt) await fetchDetails(selectedEnt.id);
-    } catch (err: any) {
-      setError(err.message || "Registering payment failed.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("billing.paymentRegisterFailed"));
     } finally {
       setPaymentSubmitting(false);
     }
@@ -562,7 +598,7 @@ export default function BillingPage() {
     if (!selectedEnt) return;
     const parsedLimit = parseInt(connectionLimitInput, 10);
     if (isNaN(parsedLimit) || parsedLimit < 1 || parsedLimit > 1000) {
-      setError("Connection limit must be between 1 and 1000 concurrent users.");
+      setError(t("billing.connectionLimitRangeError"));
       setShowConnectionConfirmModal(false);
       return;
     }
@@ -581,7 +617,7 @@ export default function BillingPage() {
 
       if (!res.ok) {
         const msg = await res.text();
-        throw new Error(msg || "Failed to update connection limit.");
+        throw new Error(msg || t("billing.connectionLimitUpdateFailed"));
       }
 
       const updated: TenantConnectionSummary = await res.json();
@@ -597,11 +633,14 @@ export default function BillingPage() {
       setSelectedEnt({ ...selectedEnt, maxConnectedUsers: parsedLimit });
       setShowConnectionConfirmModal(false);
       setSuccessMessage(
-        `Maximum concurrent connected users updated to ${parsedLimit} for ${selectedEnt.name}. Existing sessions remain connected.`
+        t("billing.connectionLimitUpdatedSuccess", {
+          limit: formatNumber(parsedLimit),
+          name: selectedEnt.name,
+        })
       );
       await fetchDetails(selectedEnt.id);
-    } catch (err: any) {
-      setError(err.message || "Failed to update tenant connection limit.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("billing.connectionLimitTenantUpdateFailed"));
       setShowConnectionConfirmModal(false);
     } finally {
       setConnectionSubmitting(false);
@@ -626,7 +665,9 @@ export default function BillingPage() {
 
       if (!res.ok) {
         const msg = await res.text();
-        throw new Error(msg || `Failed to ${actionEndpoint} tenant.`);
+        throw new Error(
+          msg || (isCurrentlyActive ? t("billing.suspendTenantFailed") : t("billing.activateTenantFailed"))
+        );
       }
 
       const nextIsActive = !isCurrentlyActive;
@@ -641,16 +682,22 @@ export default function BillingPage() {
       setShowAccessConfirmModal(false);
       setSuccessMessage(
         nextIsActive
-          ? `Tenant '${selectedEnt.name}' connection access reactivated.`
-          : `Tenant '${selectedEnt.name}' manually suspended by administrator.`
+          ? t("billing.tenantReactivatedSuccess", { name: selectedEnt.name })
+          : t("billing.tenantSuspendedSuccess", { name: selectedEnt.name })
       );
       await fetchDetails(selectedEnt.id);
-    } catch (err: any) {
-      setError(err.message || "Failed to update tenant connection access.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t("billing.tenantAccessUpdateFailed"));
       setShowAccessConfirmModal(false);
     } finally {
       setAccessActionSubmitting(false);
     }
+  };
+
+  const formatPlanPill = (p: string) => {
+    if (p === "ALL") return t("common.all").toUpperCase();
+    if (p === "TRIAL") return t("statuses.trial").toUpperCase();
+    return p;
   };
 
   return (
@@ -658,15 +705,17 @@ export default function BillingPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-white">
-            SaaS Billing, Subscriptions &amp; Connections
+            {t("billing.title")}
           </h1>
           <p className="text-muted-foreground mt-1">
-            Manage TND subscription packages, invoices, payments, and concurrent user limits.
+            {t("billing.subtitle")}
           </p>
         </div>
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-slate-300">
-          <span>OFFICIAL CURRENCY:</span>
-          <span className="text-primary font-bold">{OFFICIAL_CURRENCY} (Tunisian Dinar)</span>
+        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-slate-300 shrink-0">
+          <span>{t("billing.officialCurrencyLabel")}</span>
+          <span className="text-primary font-bold">
+            {OFFICIAL_CURRENCY} ({t("common.tunisianDinar")})
+          </span>
         </div>
       </div>
 
@@ -685,7 +734,7 @@ export default function BillingPage() {
 
       {loading ? (
         <div className="glass-panel p-12 text-center text-muted-foreground font-mono">
-          LOADING SYSTEM BILLING MODULES...
+          {t("billing.loadingModules")}
         </div>
       ) : (
         <div className="space-y-6">
@@ -696,7 +745,7 @@ export default function BillingPage() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <input
                   type="text"
-                  placeholder="Search tenant name or slug for billing..."
+                  placeholder={t("billing.searchPlaceholder")}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="w-full bg-background border border-border rounded-xl pl-9 pr-4 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
@@ -710,6 +759,7 @@ export default function BillingPage() {
               {["ALL", "TRIAL", "STARTER", "PRO", "ENTERPRISE"].map((p) => (
                 <button
                   key={p}
+                  type="button"
                   onClick={() => setPlanFilter(p)}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-transform active:scale-[0.96] cursor-pointer whitespace-nowrap ${
                     planFilter === p
@@ -717,7 +767,7 @@ export default function BillingPage() {
                       : "bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary"
                   }`}
                 >
-                  {p}
+                  {formatPlanPill(p)}
                 </button>
               ))}
             </div>
@@ -727,7 +777,7 @@ export default function BillingPage() {
             {/* Enterprises Selector */}
             <div className="lg:col-span-1 space-y-4">
               <h3 className="text-xs uppercase font-mono tracking-wider text-muted-foreground">
-                Select Tenant
+                {t("billing.selectTenant")}
               </h3>
               <div className="glass-panel p-2 rounded-2xl bg-card/25 border border-border/50 space-y-1 max-h-[700px] overflow-y-auto">
                 {enterprises
@@ -745,6 +795,7 @@ export default function BillingPage() {
                   .map((ent) => (
                     <button
                       key={ent.id}
+                      type="button"
                       onClick={() => setSelectedEnt(ent)}
                       className={`w-full text-left px-4 py-3 rounded-xl text-sm transition-colors flex items-center justify-between cursor-pointer ${
                         selectedEnt?.id === ent.id
@@ -765,13 +816,13 @@ export default function BillingPage() {
                         </div>
                       </div>
                       <span
-                        className={`text-[10px] uppercase font-mono px-2 py-0.5 rounded-lg ${
+                        className={`text-[10px] uppercase font-mono px-2 py-0.5 rounded-lg shrink-0 ${
                           selectedEnt?.id === ent.id
                             ? "bg-white/20 text-white"
                             : "bg-slate-800 text-slate-400"
                         }`}
                       >
-                        {ent.plan}
+                        {ent.plan === "Trial" ? t("statuses.trial") : ent.plan}
                       </span>
                     </button>
                   ))}
@@ -782,7 +833,7 @@ export default function BillingPage() {
             <div className="lg:col-span-3 space-y-8">
               {selectedEnt ? (
                 <>
-                  {/* PHASE 5.1: TENANT SUMMARY HEADER */}
+                  {/* TENANT SUMMARY HEADER */}
                   <div className="glass-panel p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-6">
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
                       <div>
@@ -796,11 +847,11 @@ export default function BillingPage() {
                               effectiveSubStatus
                             )}`}
                           >
-                            {(selectedEnt.plan || "TRIAL").toUpperCase()} — {effectiveSubStatus}
+                            {(selectedEnt.plan || "TRIAL").toUpperCase()} — {tStatus(effectiveSubStatus)}
                           </span>
                         </div>
                         <p className="text-xs text-muted-foreground mt-2 font-mono">
-                          Payment status is independent of tenant connection access. Overdue invoices never disconnect active tenants.
+                          {t("billing.paymentIndependenceNotice")}
                         </p>
                       </div>
 
@@ -808,7 +859,7 @@ export default function BillingPage() {
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="text-right font-mono">
                           <div className="text-[10px] uppercase text-muted-foreground">
-                            Connection Access
+                            {t("billing.connectionAccessLabel")}
                           </div>
                           <div
                             className={`text-xs font-bold ${
@@ -818,8 +869,8 @@ export default function BillingPage() {
                             }`}
                           >
                             {selectedEnt.isActive && selectedEnt.status !== "Suspended"
-                              ? "AUTHORIZED (ACTIVE)"
-                              : "MANUALLY SUSPENDED"}
+                              ? t("billing.accessAuthorized")
+                              : t("billing.accessSuspended")}
                           </div>
                         </div>
                         <button
@@ -833,8 +884,8 @@ export default function BillingPage() {
                         >
                           <Power className="w-3.5 h-3.5" />
                           {selectedEnt.isActive && selectedEnt.status !== "Suspended"
-                            ? "Suspend Tenant"
-                            : "Reactivate Tenant"}
+                            ? t("billing.suspendTenantBtn")
+                            : t("billing.reactivateTenantBtn")}
                         </button>
                       </div>
                     </div>
@@ -843,89 +894,91 @@ export default function BillingPage() {
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                       <div className="p-4 bg-slate-950/90 border border-slate-800/90 rounded-xl">
                         <div className="text-[10px] font-mono text-muted-foreground uppercase">
-                          Connected Users
+                          {t("billing.connectedUsersTitle")}
                         </div>
                         <div className="text-lg font-bold text-slate-100 font-mono mt-1 tabular-nums">
-                          {effectiveConnectedUsers} / {effectiveMaxUsers}
+                          {formatNumber(effectiveConnectedUsers)} / {formatNumber(effectiveMaxUsers)}
                         </div>
                         <div className="text-[11px] font-mono text-emerald-400 mt-0.5 tabular-nums">
-                          Available Slots: {effectiveAvailableSlots}
+                          {t("billing.availableSlotsLabel", { count: formatNumber(effectiveAvailableSlots) })}
                         </div>
                       </div>
 
                       <div className="p-4 bg-slate-950/90 border border-slate-800/90 rounded-xl">
                         <div className="text-[10px] font-mono text-muted-foreground uppercase">
-                          Outstanding Balance ({OFFICIAL_CURRENCY})
+                          {t("billing.outstandingBalanceTitle", { currency: OFFICIAL_CURRENCY })}
                         </div>
                         <div
                           className={`text-lg font-bold font-mono mt-1 tabular-nums ${
                             effectiveOutstandingBalance > 0 ? "text-amber-400" : "text-emerald-400"
                           }`}
                         >
-                          {formatTnd(effectiveOutstandingBalance)} {OFFICIAL_CURRENCY}
+                          {formatCurrency(effectiveOutstandingBalance, OFFICIAL_CURRENCY)}
                         </div>
                         {Object.keys(historicalCurrencyBalances).length > 0 ? (
                           <div className="text-[10px] font-mono text-amber-300/90 mt-0.5 tabular-nums">
-                            Historical:{" "}
+                            {t("billing.historicalPrefix")}{" "}
                             {Object.entries(historicalCurrencyBalances)
-                              .map(([curr, amt]) => `${formatMoney(amt, curr)} ${curr}`)
+                              .map(([curr, amt]) => formatCurrency(amt, curr))
                               .join(" • ")}
                           </div>
                         ) : (
                           <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                            Official Billing Currency
+                            {t("billing.officialBillingCurrency")}
                           </div>
                         )}
                       </div>
 
                       <div className="p-4 bg-slate-950/90 border border-slate-800/90 rounded-xl">
                         <div className="text-[10px] font-mono text-muted-foreground uppercase">
-                          Subscription Period
+                          {t("billing.subscriptionPeriodTitle")}
                         </div>
                         <div className="text-xs font-semibold text-slate-200 font-mono mt-1.5">
                           {latestSubscription
-                            ? `${new Date(latestSubscription.startDate).toLocaleDateString()} → ${new Date(
-                                latestSubscription.endDate
-                              ).toLocaleDateString()}`
+                            ? `${formatDate(latestSubscription.startDate)} → ${formatDate(latestSubscription.endDate)}`
                             : summary?.subscriptionStartDate
-                            ? new Date(summary.subscriptionStartDate).toLocaleDateString()
-                            : "No active period"}
+                              ? formatDate(summary.subscriptionStartDate)
+                              : t("billing.noActivePeriod")}
                         </div>
                         <div className="text-[11px] font-mono text-muted-foreground mt-1">
-                          Status: {effectiveSubStatus}
+                          {t("billing.statusPrefix", { status: tStatus(effectiveSubStatus) })}
                         </div>
                       </div>
 
                       <div className="p-4 bg-slate-950/90 border border-slate-800/90 rounded-xl">
                         <div className="text-[10px] font-mono text-muted-foreground uppercase">
-                          Last Payment Date
+                          {t("billing.lastPaymentDateTitle")}
                         </div>
                         <div className="text-sm font-semibold text-slate-200 font-mono mt-1.5">
                           {effectiveLastPaymentDate
-                            ? new Date(effectiveLastPaymentDate).toLocaleDateString()
-                            : "No payments recorded"}
+                            ? formatDate(effectiveLastPaymentDate)
+                            : t("billing.noPaymentsRecordedShort")}
                         </div>
                         <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                          {payments.length} payment record(s)
+                          {t("billing.paymentRecordsCount", { count: formatNumber(payments.length) })}
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* PHASE 3 & 5.5: TENANT CONNECTION MANAGEMENT SECTION */}
+                  {/* TENANT CONNECTION MANAGEMENT SECTION */}
                   <div className="glass-panel p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                           <Users className="w-5 h-5 text-primary" />
-                          TENANT CONNECTION MANAGEMENT
+                          {t("billing.connectionManagementTitle")}
                         </h3>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          Configure maximum concurrent connected users for {selectedEnt.name}. Default limit is 5 concurrent sessions.
+                          {t("billing.connectionManagementSubtitle", { name: selectedEnt.name })}
                         </p>
                       </div>
                       <span className="text-xs font-mono px-3 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 tabular-nums">
-                        Connected users: <b className="text-primary">{effectiveConnectedUsers} / {effectiveMaxUsers}</b> • Available slots: <b>{effectiveAvailableSlots}</b>
+                        {t("billing.connectedUsersSummary", {
+                          connected: formatNumber(effectiveConnectedUsers),
+                          max: formatNumber(effectiveMaxUsers),
+                          available: formatNumber(effectiveAvailableSlots),
+                        })}
                       </span>
                     </div>
 
@@ -933,7 +986,10 @@ export default function BillingPage() {
                       <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 shrink-0" />
                         <span>
-                          Active connected sessions ({effectiveConnectedUsers}) currently exceed the configured limit ({effectiveMaxUsers}). Existing sessions remain active and are not forcibly disconnected; new logins are blocked until active sessions drop below {effectiveMaxUsers}.
+                          {t("billing.exceedingLimitWarning", {
+                            connected: formatNumber(effectiveConnectedUsers),
+                            max: formatNumber(effectiveMaxUsers),
+                          })}
                         </span>
                       </div>
                     )}
@@ -941,19 +997,22 @@ export default function BillingPage() {
                     <div className="grid md:grid-cols-3 gap-6 items-end">
                       <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
                         <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                          Concurrent Status
+                          {t("billing.concurrentStatusTitle")}
                         </div>
                         <div className="text-sm font-mono text-slate-200 tabular-nums">
-                          Connected users: <span className="font-bold text-white">{effectiveConnectedUsers} / {effectiveMaxUsers}</span>
+                          {t("billing.connectedUsersRow")}{" "}
+                          <span className="font-bold text-white">
+                            {formatNumber(effectiveConnectedUsers)} / {formatNumber(effectiveMaxUsers)}
+                          </span>
                         </div>
                         <div className="text-xs font-mono text-emerald-400 tabular-nums">
-                          Available slots: {effectiveAvailableSlots}
+                          {t("billing.availableSlotsRow", { count: formatNumber(effectiveAvailableSlots) })}
                         </div>
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-mono text-muted-foreground block">
-                          Maximum Concurrent Connected Users
+                          {t("billing.maxConcurrentUsersLabel")}
                         </label>
                         <input
                           type="number"
@@ -972,7 +1031,7 @@ export default function BillingPage() {
                         className="w-full py-2.5 px-4 bg-primary text-primary-foreground font-semibold rounded-xl hover:bg-primary/95 transition-transform active:scale-[0.96] text-xs font-mono cursor-pointer flex items-center justify-center gap-1.5"
                       >
                         <Sliders className="w-4 h-4" />
-                        UPDATE CONNECTION LIMIT
+                        {t("billing.updateConnectionLimitBtn")}
                       </button>
                     </div>
                   </div>
@@ -983,14 +1042,14 @@ export default function BillingPage() {
                     <div className="glass-panel p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
                       <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                         <CreditCard className="w-5 h-5 text-primary" />
-                        UPGRADE / CHANGE SUBSCRIPTION ({OFFICIAL_CURRENCY})
+                        {t("billing.upgradeSubscriptionTitle", { currency: OFFICIAL_CURRENCY })}
                       </h3>
 
                       <form onSubmit={handleUpdatePlan} className="space-y-4">
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Select Package
+                              {t("billing.selectPackageLabel")}
                             </label>
                             <select
                               className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-100 focus:outline-none focus:border-primary"
@@ -1013,29 +1072,37 @@ export default function BillingPage() {
                                 }
                               }}
                             >
-                              <option value="Trial">TRIAL (0.000 TND)</option>
-                              <option value="Starter">STARTER (90.000 TND/mo)</option>
-                              <option value="Pro">PRO (99.000 TND/mo)</option>
-                              <option value="Enterprise">ENTERPRISE (299.000 TND/mo)</option>
+                              <option value="Trial">
+                                {t("billing.packageTrial", { price: formatCurrency(0, OFFICIAL_CURRENCY) })}
+                              </option>
+                              <option value="Starter">
+                                {t("billing.packageStarter", { price: formatCurrency(90, OFFICIAL_CURRENCY) })}
+                              </option>
+                              <option value="Pro">
+                                {t("billing.packagePro", { price: formatCurrency(99, OFFICIAL_CURRENCY) })}
+                              </option>
+                              <option value="Enterprise">
+                                {t("billing.packageEnterprise", { price: formatCurrency(299, OFFICIAL_CURRENCY) })}
+                              </option>
                             </select>
                           </div>
 
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Subscription Status
+                              {t("billing.subscriptionStatusLabel")}
                             </label>
                             <select
                               className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-100 focus:outline-none focus:border-primary font-mono"
                               value={planStatus}
                               onChange={(e) => setPlanStatus(e.target.value)}
                             >
-                              <option value="TRIAL">TRIAL</option>
-                              <option value="ACTIVE">ACTIVE</option>
-                              <option value="PAYMENT_DUE">PAYMENT_DUE</option>
-                              <option value="OVERDUE">OVERDUE</option>
-                              <option value="SUSPENDED">SUSPENDED</option>
-                              <option value="CANCELLED">CANCELLED</option>
-                              <option value="EXPIRED">EXPIRED</option>
+                              <option value="TRIAL">{t("statuses.trial")}</option>
+                              <option value="ACTIVE">{t("statuses.active")}</option>
+                              <option value="PAYMENT_DUE">{t("statuses.paymentDue")}</option>
+                              <option value="OVERDUE">{t("statuses.overdue")}</option>
+                              <option value="SUSPENDED">{t("statuses.suspended")}</option>
+                              <option value="CANCELLED">{t("statuses.cancelled")}</option>
+                              <option value="EXPIRED">{t("statuses.expired")}</option>
                             </select>
                           </div>
                         </div>
@@ -1043,7 +1110,7 @@ export default function BillingPage() {
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Price ({OFFICIAL_CURRENCY})
+                              {t("billing.priceLabel", { currency: OFFICIAL_CURRENCY })}
                             </label>
                             <input
                               type="text"
@@ -1055,7 +1122,7 @@ export default function BillingPage() {
                           </div>
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Duration (Days)
+                              {t("billing.durationDaysLabel")}
                             </label>
                             <input
                               type="number"
@@ -1078,7 +1145,7 @@ export default function BillingPage() {
                           ) : (
                             <ArrowRight className="w-4 h-4" />
                           )}
-                          EXECUTE PLAN TRANSITION
+                          {t("billing.executePlanTransitionBtn")}
                         </button>
                       </form>
                     </div>
@@ -1087,13 +1154,13 @@ export default function BillingPage() {
                     <div className="glass-panel p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
                       <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                         <PlusCircle className="w-5 h-5 text-primary" />
-                        GENERATE MANUAL INVOICE ({OFFICIAL_CURRENCY})
+                        {t("billing.generateManualInvoiceTitle", { currency: OFFICIAL_CURRENCY })}
                       </h3>
 
                       <form onSubmit={handleCreateInvoice} className="space-y-4">
                         <div className="space-y-1">
                           <label className="text-xs font-mono text-muted-foreground">
-                            Invoice Amount ({OFFICIAL_CURRENCY})
+                            {t("billing.invoiceAmountLabel", { currency: OFFICIAL_CURRENCY })}
                           </label>
                           <input
                             type="text"
@@ -1107,7 +1174,7 @@ export default function BillingPage() {
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Official Currency
+                              {t("billing.officialCurrencyField")}
                             </label>
                             <input
                               type="text"
@@ -1118,7 +1185,7 @@ export default function BillingPage() {
                           </div>
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Due Period (Days)
+                              {t("billing.duePeriodDaysLabel")}
                             </label>
                             <input
                               type="number"
@@ -1141,7 +1208,7 @@ export default function BillingPage() {
                           ) : (
                             <Receipt className="w-4 h-4" />
                           )}
-                          GENERATE INVOICE ({OFFICIAL_CURRENCY})
+                          {t("billing.generateInvoiceBtn", { currency: OFFICIAL_CURRENCY })}
                         </button>
                       </form>
                     </div>
@@ -1153,18 +1220,18 @@ export default function BillingPage() {
                     <div className="glass-panel p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
                       <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                         <History className="w-5 h-5 text-muted-foreground" />
-                        Subscription Package History
+                        {t("billing.subscriptionHistoryTitle")}
                       </h3>
 
                       {detailLoading ? (
                         <div className="text-center py-6 text-xs text-muted-foreground font-mono">
-                          LOADING SUBSCRIPTIONS...
+                          {t("billing.loadingSubscriptions")}
                         </div>
                       ) : (
                         <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
                           {subs.length === 0 ? (
                             <div className="text-center py-6 text-xs text-muted-foreground font-mono">
-                              NO SUBSCRIPTION RECORDS
+                              {t("billing.noSubscriptionRecords")}
                             </div>
                           ) : (
                             subs.map((s) => (
@@ -1173,22 +1240,23 @@ export default function BillingPage() {
                                 className="p-3.5 bg-slate-950/80 border border-slate-800/80 rounded-xl text-xs flex justify-between items-center font-mono"
                               >
                                 <div>
-                                  <div className="font-bold text-slate-200 uppercase">{s.plan}</div>
+                                  <div className="font-bold text-slate-200 uppercase">
+                                    {s.plan === "Trial" ? t("statuses.trial") : s.plan}
+                                  </div>
                                   <div className="text-[10px] text-muted-foreground mt-0.5">
-                                    {new Date(s.startDate).toLocaleDateString()} →{" "}
-                                    {new Date(s.endDate).toLocaleDateString()}
+                                    {formatDate(s.startDate)} → {formatDate(s.endDate)}
                                   </div>
                                 </div>
                                 <div className="text-right">
                                   <div className="font-semibold text-primary tabular-nums">
-                                    {formatTnd(s.price)} {OFFICIAL_CURRENCY}
+                                    {formatCurrency(s.price, OFFICIAL_CURRENCY)}
                                   </div>
                                   <span
                                     className={`inline-block text-[9px] uppercase px-2 py-0.5 rounded-md mt-1 ${getStatusBadgeClasses(
                                       s.status
                                     )}`}
                                   >
-                                    {s.status}
+                                    {tStatus(s.status)}
                                   </span>
                                 </div>
                               </div>
@@ -1202,18 +1270,18 @@ export default function BillingPage() {
                     <div className="glass-panel p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
                       <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                         <Receipt className="w-5 h-5 text-muted-foreground" />
-                        Invoices &amp; Billing Statements ({OFFICIAL_CURRENCY})
+                        {t("billing.invoicesTitle", { currency: OFFICIAL_CURRENCY })}
                       </h3>
 
                       {detailLoading ? (
                         <div className="text-center py-6 text-xs text-muted-foreground font-mono">
-                          LOADING INVOICES...
+                          {t("billing.loadingInvoices")}
                         </div>
                       ) : (
                         <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
                           {invoices.length === 0 ? (
                             <div className="text-center py-6 text-xs text-muted-foreground font-mono">
-                              NO INVOICES ISSUED
+                              {t("billing.noInvoicesIssued")}
                             </div>
                           ) : (
                             invoices.map((inv) => {
@@ -1230,33 +1298,35 @@ export default function BillingPage() {
                                 >
                                   <div className="flex justify-between items-start gap-2">
                                     <div>
-                                      <div className="font-bold text-slate-100 flex items-center gap-2">
+                                      <div className="font-bold text-slate-100 flex items-center gap-2 flex-wrap">
                                         <span>{inv.invoiceNumber}</span>
                                         <span
                                           className={`text-[9px] uppercase px-2 py-0.5 rounded-md ${getStatusBadgeClasses(
                                             inv.status
                                           )}`}
                                         >
-                                          {inv.status}
+                                          {tStatus(inv.status)}
                                         </span>
                                         {invCurrency !== OFFICIAL_CURRENCY && (
                                           <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-amber-500/30">
-                                            Historical {invCurrency}
+                                            {t("billing.historicalBadge", { currency: invCurrency })}
                                           </span>
                                         )}
                                       </div>
                                       <div className="text-[10px] text-muted-foreground mt-1">
-                                        Issued: {new Date(inv.billingDate).toLocaleDateString()} • Due:{" "}
-                                        {new Date(inv.dueDate).toLocaleDateString()}
+                                        {t("billing.issuedAndDue", {
+                                          issued: formatDate(inv.billingDate),
+                                          due: formatDate(inv.dueDate),
+                                        })}
                                       </div>
                                     </div>
 
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex items-center gap-1.5 shrink-0">
                                       <button
                                         type="button"
                                         onClick={() => handleExportInvoice(inv)}
                                         className="p-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 rounded-lg transition-colors cursor-pointer"
-                                        title={`Export Invoice (${invCurrency})`}
+                                        title={t("billing.exportInvoiceTooltip", { currency: invCurrency })}
                                       >
                                         <Download className="w-3.5 h-3.5" />
                                       </button>
@@ -1265,14 +1335,14 @@ export default function BillingPage() {
                                           type="button"
                                           onClick={() => {
                                             setSelectedInvoice(inv);
-                                            setPaymentAmount(formatMoney(remaining, invCurrency));
+                                            setPaymentAmount(formatRawInputAmount(remaining, invCurrency));
                                             setTransactionId("");
                                           }}
                                           className="px-2.5 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-transform active:scale-[0.96] cursor-pointer flex items-center gap-1 font-semibold"
-                                          title="Record Payment"
+                                          title={t("billing.recordPaymentTooltip")}
                                         >
                                           <DollarSign className="w-3.5 h-3.5" />
-                                          <span>Pay</span>
+                                          <span>{t("billing.payBtn")}</span>
                                         </button>
                                       )}
                                     </div>
@@ -1281,30 +1351,30 @@ export default function BillingPage() {
                                   <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/60 text-[11px] tabular-nums">
                                     <div>
                                       <span className="text-muted-foreground block text-[9px]">
-                                        TOTAL AMOUNT
+                                        {t("billing.totalAmountHeader")}
                                       </span>
                                       <span className="text-slate-200 font-semibold">
-                                        {formatMoney(inv.amount, invCurrency)} {invCurrency}
+                                        {formatCurrency(inv.amount, invCurrency)}
                                       </span>
                                     </div>
                                     <div>
                                       <span className="text-muted-foreground block text-[9px]">
-                                        PAID
+                                        {t("billing.paidHeader")}
                                       </span>
                                       <span className="text-emerald-400 font-semibold">
-                                        {formatMoney(paid, invCurrency)} {invCurrency}
+                                        {formatCurrency(paid, invCurrency)}
                                       </span>
                                     </div>
                                     <div className="text-right">
                                       <span className="text-muted-foreground block text-[9px]">
-                                        REMAINING
+                                        {t("billing.remainingHeader")}
                                       </span>
                                       <span
                                         className={`font-bold ${
                                           remaining > 0 ? "text-amber-400" : "text-slate-400"
                                         }`}
                                       >
-                                        {formatMoney(remaining, invCurrency)} {invCurrency}
+                                        {formatCurrency(remaining, invCurrency)}
                                       </span>
                                     </div>
                                   </div>
@@ -1317,28 +1387,28 @@ export default function BillingPage() {
                     </div>
                   </div>
 
-                  {/* PHASE 5.4: PAYMENT HISTORY TABLE */}
+                  {/* PAYMENT HISTORY TABLE */}
                   <div className="glass-panel p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
                     <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                       <Clock className="w-5 h-5 text-primary" />
-                      Payment Settlement History ({OFFICIAL_CURRENCY})
+                      {t("billing.paymentHistoryTitle", { currency: OFFICIAL_CURRENCY })}
                     </h3>
 
                     {payments.length === 0 ? (
                       <div className="text-center py-6 text-xs text-muted-foreground font-mono">
-                        NO PAYMENTS RECORDED FOR THIS TENANT
+                        {t("billing.noPaymentsForTenant")}
                       </div>
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse font-mono text-xs">
                           <thead>
                             <tr className="border-b border-slate-800 text-[10px] text-muted-foreground uppercase">
-                              <th className="py-2.5 px-3">Date</th>
-                              <th className="py-2.5 px-3">Invoice</th>
-                              <th className="py-2.5 px-3">Method</th>
-                              <th className="py-2.5 px-3">Reference</th>
-                              <th className="py-2.5 px-3">Status</th>
-                              <th className="py-2.5 px-3 text-right">Amount</th>
+                              <th className="py-2.5 px-3">{t("billing.colDate")}</th>
+                              <th className="py-2.5 px-3">{t("billing.colInvoice")}</th>
+                              <th className="py-2.5 px-3">{t("billing.colMethod")}</th>
+                              <th className="py-2.5 px-3">{t("billing.colReference")}</th>
+                              <th className="py-2.5 px-3">{t("billing.colStatus")}</th>
+                              <th className="py-2.5 px-3 text-right">{t("billing.colAmount")}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/60">
@@ -1347,13 +1417,13 @@ export default function BillingPage() {
                               const payCurrency = resolveRecordCurrency(matchedInv?.currency);
                               return (
                                 <tr key={p.id} className="hover:bg-slate-950/50">
-                                  <td className="py-2.5 px-3 text-slate-300">
-                                    {new Date(p.paymentDate).toLocaleDateString()}
+                                  <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                                    {formatDate(p.paymentDate)}
                                   </td>
                                   <td className="py-2.5 px-3 font-semibold text-slate-200">
                                     {matchedInv ? matchedInv.invoiceNumber : `#${p.invoiceId}`}
                                   </td>
-                                  <td className="py-2.5 px-3 text-slate-300">{p.paymentMethod}</td>
+                                  <td className="py-2.5 px-3 text-slate-300">{formatPaymentMethod(p.paymentMethod)}</td>
                                   <td className="py-2.5 px-3 text-muted-foreground">
                                     {p.transactionId || "—"}
                                   </td>
@@ -1363,11 +1433,11 @@ export default function BillingPage() {
                                         p.status
                                       )}`}
                                     >
-                                      {p.status}
+                                      {tStatus(p.status)}
                                     </span>
                                   </td>
-                                  <td className="py-2.5 px-3 text-right font-bold text-emerald-400 tabular-nums">
-                                    {formatMoney(p.amount, payCurrency)} {payCurrency}
+                                  <td className="py-2.5 px-3 text-right font-bold text-emerald-400 tabular-nums whitespace-nowrap">
+                                    {formatCurrency(p.amount, payCurrency)}
                                   </td>
                                 </tr>
                               );
@@ -1385,11 +1455,14 @@ export default function BillingPage() {
                         <div className="flex justify-between items-center">
                           <h3 className="text-sm font-bold font-mono text-slate-100 flex items-center gap-1.5">
                             <DollarSign className="w-4 h-4 text-primary" />
-                            RECORD CUSTOMER PAYMENT ({resolveRecordCurrency(selectedInvoice.currency)})
+                            {t("billing.recordPaymentModalTitle", {
+                              currency: resolveRecordCurrency(selectedInvoice.currency),
+                            })}
                           </h3>
                           <button
                             type="button"
                             onClick={() => setSelectedInvoice(null)}
+                            aria-label={t("common.close")}
                             className="text-muted-foreground hover:text-foreground text-lg font-bold cursor-pointer px-2"
                           >
                             &times;
@@ -1398,26 +1471,21 @@ export default function BillingPage() {
 
                         <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono space-y-1">
                           <div className="flex justify-between">
-                            <span className="text-muted-foreground">Invoice:</span>
+                            <span className="text-muted-foreground">{t("billing.invoiceColon")}</span>
                             <span className="text-slate-100 font-bold">
                               {selectedInvoice.invoiceNumber}
                             </span>
                           </div>
                           <div className="flex justify-between tabular-nums">
-                            <span className="text-muted-foreground">Total Amount:</span>
+                            <span className="text-muted-foreground">{t("billing.totalAmountColon")}</span>
                             <span className="text-slate-200">
-                              {formatMoney(selectedInvoice.amount, selectedInvoice.currency)}{" "}
-                              {resolveRecordCurrency(selectedInvoice.currency)}
+                              {formatCurrency(selectedInvoice.amount, selectedInvoice.currency)}
                             </span>
                           </div>
                           <div className="flex justify-between tabular-nums">
-                            <span className="text-muted-foreground">Remaining Balance:</span>
+                            <span className="text-muted-foreground">{t("billing.remainingBalanceColon")}</span>
                             <span className="text-amber-400 font-bold">
-                              {formatMoney(
-                                getInvoiceRemaining(selectedInvoice),
-                                selectedInvoice.currency
-                              )}{" "}
-                              {resolveRecordCurrency(selectedInvoice.currency)}
+                              {formatCurrency(getInvoiceRemaining(selectedInvoice), selectedInvoice.currency)}
                             </span>
                           </div>
                         </div>
@@ -1425,7 +1493,9 @@ export default function BillingPage() {
                         <form onSubmit={handleRegisterPayment} className="space-y-4">
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Payment Amount ({resolveRecordCurrency(selectedInvoice.currency)}) — Full or Partial
+                              {t("billing.paymentAmountLabel", {
+                                currency: resolveRecordCurrency(selectedInvoice.currency),
+                              })}
                             </label>
                             <input
                               type="text"
@@ -1438,23 +1508,23 @@ export default function BillingPage() {
 
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Payment Method
+                              {t("billing.paymentMethodLabel")}
                             </label>
                             <select
                               className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100"
                               value={paymentMethod}
                               onChange={(e) => setPaymentMethod(e.target.value)}
                             >
-                              <option value="WireTransfer">Wire Transfer</option>
-                              <option value="CreditCard">Credit Card</option>
-                              <option value="Check">Check</option>
-                              <option value="Cash">Cash</option>
+                              <option value="WireTransfer">{t("billing.methodWireTransfer")}</option>
+                              <option value="CreditCard">{t("billing.methodCreditCard")}</option>
+                              <option value="Check">{t("billing.methodCheck")}</option>
+                              <option value="Cash">{t("billing.methodCash")}</option>
                             </select>
                           </div>
 
                           <div className="space-y-1">
                             <label className="text-xs font-mono text-muted-foreground">
-                              Transaction ID / Reference
+                              {t("billing.transactionRefLabel")}
                             </label>
                             <input
                               type="text"
@@ -1469,9 +1539,9 @@ export default function BillingPage() {
                             <button
                               type="button"
                               onClick={() => setSelectedInvoice(null)}
-                              className="flex-1 py-2 bg-slate-800 text-slate-300 font-semibold rounded-xl hover:bg-slate-700 text-xs font-mono cursor-pointer"
+                              className="flex-1 py-2 bg-slate-800 text-slate-300 font-semibold uppercase rounded-xl hover:bg-slate-700 text-xs font-mono cursor-pointer"
                             >
-                              CANCEL
+                              {t("common.cancel")}
                             </button>
                             <button
                               type="submit"
@@ -1483,7 +1553,7 @@ export default function BillingPage() {
                               ) : (
                                 <DollarSign className="w-4 h-4" />
                               )}
-                              RECORD PAYMENT
+                              {t("billing.recordPaymentBtn")}
                             </button>
                           </div>
                         </form>
@@ -1497,32 +1567,35 @@ export default function BillingPage() {
                       <div className="w-full max-w-md bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 shadow-2xl">
                         <div className="flex items-center gap-2 text-slate-100 font-mono font-bold text-sm">
                           <Users className="w-4 h-4 text-primary" />
-                          <span>CONFIRM CONNECTION LIMIT CHANGE</span>
+                          <span>{t("billing.confirmConnectionModalTitle")}</span>
                         </div>
                         <p className="text-xs text-slate-300 font-mono leading-relaxed">
-                          Update maximum concurrent connected users for{" "}
-                          <b className="text-white">{selectedEnt.name}</b> from{" "}
-                          <b>{effectiveMaxUsers}</b> to <b>{connectionLimitInput}</b>?
+                          {t("billing.confirmConnectionBodyBefore")}{" "}
+                          <b className="text-white">{selectedEnt.name}</b>{" "}
+                          {t("billing.confirmConnectionBodyFrom")} <b>{formatNumber(effectiveMaxUsers)}</b>{" "}
+                          {t("billing.confirmConnectionBodyTo")} <b>{connectionLimitInput}</b>?
                         </p>
                         <p className="text-[11px] text-muted-foreground font-mono">
-                          Note: Existing authenticated sessions ({effectiveConnectedUsers} currently connected) will NOT be disconnected. The new limit applies immediately to subsequent login attempts.
+                          {t("billing.confirmConnectionNote", {
+                            connected: formatNumber(effectiveConnectedUsers),
+                          })}
                         </p>
                         <div className="flex gap-3 pt-2">
                           <button
                             type="button"
                             onClick={() => setShowConnectionConfirmModal(false)}
-                            className="flex-1 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-mono font-semibold hover:bg-slate-700 cursor-pointer"
+                            className="flex-1 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-mono font-semibold uppercase hover:bg-slate-700 cursor-pointer"
                           >
-                            CANCEL
+                            {t("common.cancel")}
                           </button>
                           <button
                             type="button"
                             disabled={connectionSubmitting}
-                            onClick={handleConfirmUpdateConnectionLimit}
+                            onClick={() => void handleConfirmUpdateConnectionLimit()}
                             className="flex-1 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-mono font-semibold hover:bg-primary/95 cursor-pointer flex items-center justify-center gap-1.5"
                           >
                             {connectionSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            CONFIRM LIMIT
+                            {t("billing.confirmLimitBtn")}
                           </button>
                         </div>
                       </div>
@@ -1537,28 +1610,28 @@ export default function BillingPage() {
                           <ShieldAlert className="w-4 h-4 text-amber-400" />
                           <span>
                             {selectedEnt.isActive && selectedEnt.status !== "Suspended"
-                              ? "CONFIRM MANUAL TENANT SUSPENSION"
-                              : "CONFIRM TENANT REACTIVATION"}
+                              ? t("billing.confirmSuspendTitle")
+                              : t("billing.confirmReactivateTitle")}
                           </span>
                         </div>
                         <p className="text-xs text-slate-300 font-mono leading-relaxed">
                           {selectedEnt.isActive && selectedEnt.status !== "Suspended"
-                            ? `Are you sure you want to manually suspend connection access for '${selectedEnt.name}'? Users of this tenant will not be able to connect until an administrator reactivates the account.`
-                            : `Are you sure you want to reactivate connection access for '${selectedEnt.name}'?`}
+                            ? t("billing.confirmSuspendBody", { name: selectedEnt.name })
+                            : t("billing.confirmReactivateBody", { name: selectedEnt.name })}
                         </p>
                         <div className="flex gap-3 pt-2">
                           <button
                             type="button"
                             onClick={() => setShowAccessConfirmModal(false)}
-                            className="flex-1 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-mono font-semibold hover:bg-slate-700 cursor-pointer"
+                            className="flex-1 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-mono font-semibold uppercase hover:bg-slate-700 cursor-pointer"
                           >
-                            CANCEL
+                            {t("common.cancel")}
                           </button>
                           <button
                             type="button"
                             disabled={accessActionSubmitting}
-                            onClick={handleConfirmToggleTenantAccess}
-                            className={`flex-1 py-2 rounded-xl text-xs font-mono font-semibold cursor-pointer flex items-center justify-center gap-1.5 ${
+                            onClick={() => void handleConfirmToggleTenantAccess()}
+                            className={`flex-1 py-2 rounded-xl text-xs font-mono font-semibold uppercase cursor-pointer flex items-center justify-center gap-1.5 ${
                               selectedEnt.isActive && selectedEnt.status !== "Suspended"
                                 ? "bg-red-600 text-white hover:bg-red-500"
                                 : "bg-emerald-600 text-white hover:bg-emerald-500"
@@ -1567,7 +1640,7 @@ export default function BillingPage() {
                             {accessActionSubmitting && (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             )}
-                            CONFIRM
+                            {t("common.confirm")}
                           </button>
                         </div>
                       </div>
@@ -1576,7 +1649,7 @@ export default function BillingPage() {
                 </>
               ) : (
                 <div className="glass-panel p-12 text-center text-muted-foreground font-mono">
-                  PLEASE REGISTER A TENANT ENTERPRISE IN THE REGISTRY TO CONFIGURE BILLING.
+                  {t("billing.noTenantsMessage")}
                 </div>
               )}
             </div>

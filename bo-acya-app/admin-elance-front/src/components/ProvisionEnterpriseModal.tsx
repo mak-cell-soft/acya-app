@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import Image from "next/image";
 import {
   Shield,
   ShieldCheck,
@@ -28,6 +29,7 @@ import {
   Check,
   Sparkles,
 } from "lucide-react";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export interface ProvisionEnterpriseModalProps {
   isOpen: boolean;
@@ -182,6 +184,7 @@ export function ProvisionEnterpriseModal({
   notes,
   setNotes,
 }: ProvisionEnterpriseModalProps) {
+  const { t, formatNumber } = useI18n();
   const [showPassword, setShowPassword] = useState(false);
   const [showPasswordOverride, setShowPasswordOverride] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("sec-enterprise");
@@ -198,7 +201,6 @@ export function ProvisionEnterpriseModal({
 
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Ensure any previously entered replacement password is cleared when modal opens/closes or enterprise changes
   useEffect(() => {
     setAdminPassword("");
   }, [isOpen, existingId, setAdminPassword]);
@@ -210,7 +212,6 @@ export function ProvisionEnterpriseModal({
     onClose();
   };
 
-  // Close on Escape when not loading
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !provisioningLoading) {
@@ -226,7 +227,6 @@ export function ProvisionEnterpriseModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, provisioningLoading, onClose, setAdminPassword]);
 
-  // Track active section during scroll
   useEffect(() => {
     const container = contentRef.current;
     if (!container || !isOpen) return;
@@ -285,40 +285,38 @@ export function ProvisionEnterpriseModal({
       rneDocumentUrl
   );
 
-  // Validate form readiness
   const isNameValid = name.trim().length > 0;
   const isAdminValid =
     isEditingActive || (adminUsername.trim().length > 0 && adminEmail.trim().length > 0);
   const isPriceValid = planPrice >= 0;
   const isFormValid = isNameValid && isAdminValid && isPriceValid;
 
-  // Title & Subtitle
   const modalTitle = isEditingActive
-    ? "Modifier l'Entreprise"
+    ? t("provisionModal.editTitle")
     : existingId
-    ? "Provisionner l'Entreprise"
-    : "Créer & Provisionner un Locataire";
+      ? t("provisionModal.provisionTitle")
+      : t("provisionModal.createTitle");
 
   const modalSubtitle = isEditingActive
-    ? "Mettez à jour les paramètres de configuration et d'abonnements"
+    ? t("provisionModal.editSubtitle")
     : existingId
-    ? "Vérifiez les données d'inscription et activez le schéma locataire"
-    : "Renseignez les informations requises pour créer le schéma et initialiser la base";
+      ? t("provisionModal.provisionSubtitle")
+      : t("provisionModal.createSubtitle");
 
   const statusBadge = isEditingActive ? (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
       <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
-      ACTIVE
+      {t("provisionModal.badgeActive")}
     </span>
   ) : existingId ? (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
       <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-      PENDING REGISTRATION
+      {t("provisionModal.badgePending")}
     </span>
   ) : (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-      NOUVEAU
+      {t("provisionModal.badgeNew")}
     </span>
   );
 
@@ -338,9 +336,7 @@ export function ProvisionEnterpriseModal({
         className="relative w-full max-w-4xl lg:max-w-5xl xl:max-w-5xl max-h-[calc(100dvh-20px)] sm:max-h-[calc(100dvh-32px)] bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ======================================================== */}
-        {/* A. FIXED HEADER                                         */}
-        {/* ======================================================== */}
+        {/* A. FIXED HEADER */}
         <header className="shrink-0 px-5 sm:px-6 py-4 bg-slate-900/95 border-b border-slate-800/80 flex items-center justify-between gap-4 z-10">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center text-primary shrink-0 shadow-inner">
@@ -365,16 +361,14 @@ export function ProvisionEnterpriseModal({
             onClick={handleModalClose}
             disabled={provisioningLoading}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
-            aria-label="Fermer la boîte de dialogue"
-            title="Fermer (Échap)"
+            aria-label={t("provisionModal.closeDialogAria")}
+            title={t("provisionModal.closeEscTooltip")}
           >
             <X className="w-5 h-5" />
           </button>
         </header>
 
-        {/* ======================================================== */}
-        {/* SUCCESS VIEW (When Provisioning Succeeded)              */}
-        {/* ======================================================== */}
+        {/* SUCCESS VIEW */}
         {creationSuccessData ? (
           <div className="flex-1 overflow-y-auto p-6 sm:p-8 flex flex-col items-center justify-center text-center animate-in zoom-in-95 duration-300">
             <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mb-4 shadow-[0_0_30px_rgba(16,185,129,0.2)]">
@@ -382,27 +376,28 @@ export function ProvisionEnterpriseModal({
             </div>
 
             <h3 className="text-xl font-bold text-slate-100 font-mono">
-              Provisionnement Réussi !
+              {t("provisionModal.successTitle")}
             </h3>
             <p className="text-sm text-slate-400 max-w-md mt-1 mb-6">
-              Le locataire <b className="text-slate-200">{creationSuccessData.name}</b> a été créé
-              et son schéma de base de données PostgreSQL a été provisionné avec succès.
+              {t("provisionModal.successSubtitleBefore")}{" "}
+              <b className="text-slate-200">{creationSuccessData.name}</b>{" "}
+              {t("provisionModal.successSubtitleAfter")}
             </p>
 
             {/* Credentials Card */}
             <div className="w-full max-w-lg bg-slate-950 border border-slate-800/90 rounded-xl p-5 text-left font-mono text-xs space-y-3 shadow-inner">
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Identifiants du Tenant
+                  {t("provisionModal.credentialsTitle")}
                 </span>
                 <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                  Actif
+                  {t("statuses.active")}
                 </span>
               </div>
 
               {/* URL */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground shrink-0">URL :</span>
+                <span className="text-muted-foreground shrink-0">{t("provisionModal.urlLabel")}</span>
                 <div className="flex items-center gap-2 min-w-0">
                   <a
                     href={creationSuccessData.url}
@@ -417,7 +412,7 @@ export function ProvisionEnterpriseModal({
                     type="button"
                     onClick={() => handleCopy(creationSuccessData.url, "url")}
                     className="text-slate-400 hover:text-slate-200 p-1 rounded hover:bg-slate-800"
-                    title="Copier l'URL"
+                    title={t("provisionModal.copyUrlTooltip")}
                   >
                     {copiedField === "url" ? (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -430,7 +425,7 @@ export function ProvisionEnterpriseModal({
 
               {/* Admin Username */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground shrink-0">Identifiant Admin :</span>
+                <span className="text-muted-foreground shrink-0">{t("provisionModal.adminUsernameLabel")}</span>
                 <div className="flex items-center gap-2">
                   <span className="text-slate-200 font-semibold">
                     {creationSuccessData.adminUsername}
@@ -439,7 +434,7 @@ export function ProvisionEnterpriseModal({
                     type="button"
                     onClick={() => handleCopy(creationSuccessData.adminUsername, "user")}
                     className="text-slate-400 hover:text-slate-200 p-1 rounded hover:bg-slate-800"
-                    title="Copier le nom d'utilisateur"
+                    title={t("provisionModal.copyUsernameTooltip")}
                   >
                     {copiedField === "user" ? (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -452,14 +447,14 @@ export function ProvisionEnterpriseModal({
 
               {/* Admin Email */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground shrink-0">Email Admin :</span>
+                <span className="text-muted-foreground shrink-0">{t("provisionModal.adminEmailLabel")}</span>
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-slate-200 truncate">{creationSuccessData.adminEmail}</span>
                   <button
                     type="button"
                     onClick={() => handleCopy(creationSuccessData.adminEmail, "email")}
                     className="text-slate-400 hover:text-slate-200 p-1 rounded hover:bg-slate-800 shrink-0"
-                    title="Copier l'email"
+                    title={t("provisionModal.copyEmailTooltip")}
                   >
                     {copiedField === "email" ? (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -472,7 +467,7 @@ export function ProvisionEnterpriseModal({
 
               {/* Admin Password */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground shrink-0">Mot de passe :</span>
+                <span className="text-muted-foreground shrink-0">{t("provisionModal.passwordLabel")}</span>
                 <div className="flex items-center gap-2">
                   <span className={`font-semibold px-2 py-0.5 rounded border text-xs ${
                     creationSuccessData.adminPassword.startsWith("[")
@@ -486,7 +481,7 @@ export function ProvisionEnterpriseModal({
                       type="button"
                       onClick={() => handleCopy(creationSuccessData.adminPassword, "pwd")}
                       className="text-slate-400 hover:text-slate-200 p-1 rounded hover:bg-slate-800"
-                      title="Copier le mot de passe"
+                      title={t("provisionModal.copyPasswordTooltip")}
                     >
                       {copiedField === "pwd" ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -505,15 +500,13 @@ export function ProvisionEnterpriseModal({
                 onClick={handleModalClose}
                 className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg transition-colors text-sm cursor-pointer shadow-sm"
               >
-                Fermer le Panel
+                {t("provisionModal.closePanelBtn")}
               </button>
             </div>
           </div>
         ) : (
           <form onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0">
-            {/* ======================================================== */}
-            {/* B. COMPACT SECTION NAVIGATION                            */}
-            {/* ======================================================== */}
+            {/* B. COMPACT SECTION NAVIGATION */}
             <nav className="shrink-0 px-4 sm:px-6 py-2 bg-slate-950/60 border-b border-slate-800/60 flex items-center gap-1.5 overflow-x-auto text-xs font-mono scrollbar-none">
               <button
                 type="button"
@@ -525,7 +518,7 @@ export function ProvisionEnterpriseModal({
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5" />
-                <span>1. Entreprise</span>
+                <span>{t("provisionModal.navEnterprise")}</span>
               </button>
 
               {hasRegistrationDetails && (
@@ -539,7 +532,7 @@ export function ProvisionEnterpriseModal({
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>2. Inscription & RNE</span>
+                  <span>{t("provisionModal.navRegistration")}</span>
                 </button>
               )}
 
@@ -554,7 +547,7 @@ export function ProvisionEnterpriseModal({
                   }`}
                 >
                   <UserCheck className="w-3.5 h-3.5" />
-                  <span>3. Administrateur</span>
+                  <span>{t("provisionModal.navAdmin")}</span>
                 </button>
               )}
 
@@ -568,7 +561,7 @@ export function ProvisionEnterpriseModal({
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>4. Options & Modules</span>
+                <span>{t("provisionModal.navOptions")}</span>
               </button>
 
               <button
@@ -581,11 +574,10 @@ export function ProvisionEnterpriseModal({
                 }`}
               >
                 <StickyNote className="w-3.5 h-3.5" />
-                <span>5. Notes</span>
+                <span>{t("provisionModal.navNotes")}</span>
               </button>
             </nav>
 
-            {/* Error Banner */}
             {error && (
               <div className="shrink-0 mx-6 mt-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-xs font-mono flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -593,36 +585,31 @@ export function ProvisionEnterpriseModal({
               </div>
             )}
 
-            {/* ======================================================== */}
-            {/* C. SCROLLABLE FORM CONTENT                               */}
-            {/* ======================================================== */}
+            {/* C. SCROLLABLE FORM CONTENT */}
             <div
               ref={contentRef}
               className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6 text-sm scroll-smooth"
             >
-              {/* ---------------------------------------------------- */}
-              {/* SECTION 1: ENTERPRISE INFORMATION                    */}
-              {/* ---------------------------------------------------- */}
+              {/* SECTION 1: ENTERPRISE INFORMATION */}
               <section id="sec-enterprise" className="space-y-3.5 scroll-mt-4">
                 <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-primary font-semibold flex items-center gap-2">
                     <Building2 className="w-4 h-4" />
-                    1. Informations Locataire & Abonnement
+                    {t("provisionModal.sec1Title")}
                   </h3>
                   <span className="text-[11px] text-muted-foreground font-mono">
-                    * Champs obligatoires
+                    {t("provisionModal.requiredFieldsHint")}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {/* Name */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-enterprise-name"
                       className="text-xs font-mono uppercase text-muted-foreground flex items-center justify-between"
                     >
                       <span>
-                        Nom de l&apos;Entreprise <span className="text-primary">*</span>
+                        {t("provisionModal.enterpriseNameLabel")} <span className="text-primary">*</span>
                       </span>
                     </label>
                     <input
@@ -632,19 +619,18 @@ export function ProvisionEnterpriseModal({
                       className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="ex: Wellness Medical"
+                      placeholder={t("provisionModal.enterpriseNamePlaceholder")}
                       disabled={provisioningLoading}
                     />
                   </div>
 
-                  {/* Slug */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-subdomain-slug"
                       className="text-xs font-mono uppercase text-muted-foreground flex items-center justify-between"
                     >
-                      <span>Sous-Domaine Slug (Optionnel)</span>
-                      <span className="text-[10px] text-slate-500 lowercase">auto si vide</span>
+                      <span>{t("provisionModal.subdomainSlugLabel")}</span>
+                      <span className="text-[10px] text-slate-500 lowercase">{t("provisionModal.autoIfEmpty")}</span>
                     </label>
                     <div className="relative flex items-center">
                       <input
@@ -663,16 +649,14 @@ export function ProvisionEnterpriseModal({
                   </div>
                 </div>
 
-                {/* Email, Phone, Plan, Monthly Price */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  {/* Email */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-enterprise-email"
                       className="text-xs font-mono uppercase text-muted-foreground flex items-center gap-1"
                     >
                       <Mail className="w-3 h-3 text-slate-500" />
-                      <span>Email Contact</span>
+                      <span>{t("provisionModal.contactEmailLabel")}</span>
                     </label>
                     <input
                       id="prov-enterprise-email"
@@ -685,14 +669,13 @@ export function ProvisionEnterpriseModal({
                     />
                   </div>
 
-                  {/* Phone */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-enterprise-phone"
                       className="text-xs font-mono uppercase text-muted-foreground flex items-center gap-1"
                     >
                       <Phone className="w-3 h-3 text-slate-500" />
-                      <span>Téléphone</span>
+                      <span>{t("provisionModal.phoneLabel")}</span>
                     </label>
                     <input
                       id="prov-enterprise-phone"
@@ -705,14 +688,13 @@ export function ProvisionEnterpriseModal({
                     />
                   </div>
 
-                  {/* Plan */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-plan-select"
                       className="text-xs font-mono uppercase text-muted-foreground flex items-center gap-1"
                     >
                       <Package className="w-3 h-3 text-slate-500" />
-                      <span>Offre / Plan</span>
+                      <span>{t("provisionModal.planLabel")}</span>
                     </label>
                     <select
                       id="prov-plan-select"
@@ -721,21 +703,20 @@ export function ProvisionEnterpriseModal({
                       onChange={(e) => handlePlanChange(e.target.value)}
                       disabled={provisioningLoading}
                     >
-                      <option value="Trial">Trial (30 Jours)</option>
-                      <option value="Starter">Starter (5 Utilisateurs)</option>
-                      <option value="Pro">Pro (25 Utilisateurs)</option>
-                      <option value="Enterprise">Enterprise (Illimité)</option>
+                      <option value="Trial">{t("provisionModal.planTrialOption")}</option>
+                      <option value="Starter">{t("provisionModal.planStarterOption")}</option>
+                      <option value="Pro">{t("provisionModal.planProOption")}</option>
+                      <option value="Enterprise">{t("provisionModal.planEnterpriseOption")}</option>
                     </select>
                   </div>
 
-                  {/* Monthly Price */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-plan-price"
                       className="text-xs font-mono uppercase text-muted-foreground flex items-center gap-1"
                     >
                       <Coins className="w-3 h-3 text-slate-500" />
-                      <span>Prix Mensuel ({currency})</span>
+                      <span>{t("provisionModal.monthlyPriceLabel", { currency })}</span>
                     </label>
                     <input
                       id="prov-plan-price"
@@ -752,28 +733,25 @@ export function ProvisionEnterpriseModal({
                 </div>
               </section>
 
-              {/* ---------------------------------------------------- */}
-              {/* SECTION 2 & 3: SAVED REGISTRATION DETAILS & RNE DOC  */}
-              {/* ---------------------------------------------------- */}
+              {/* SECTION 2 & 3: SAVED REGISTRATION DETAILS & RNE DOC */}
               {hasRegistrationDetails && (
                 <section id="sec-registration" className="space-y-3.5 scroll-mt-4">
                   <div className="p-4 bg-slate-950/70 border border-amber-500/25 rounded-xl space-y-3 shadow-inner">
-                    <div className="flex items-center justify-between border-b border-amber-500/20 pb-2">
+                    <div className="flex items-center justify-between border-b border-amber-500/20 pb-2 gap-2 flex-wrap">
                       <h4 className="text-xs uppercase font-mono tracking-wider text-amber-400 font-semibold flex items-center gap-2">
                         <FileText className="w-4 h-4 text-amber-400" />
-                        2. Données d&apos;Inscription Enregistrées (Conservées à la Validation)
+                        {t("provisionModal.sec2Title")}
                       </h4>
                       <span className="text-[10px] font-mono uppercase text-amber-400/80 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                        Données RNE / Statutaires
+                        {t("provisionModal.sec2Badge")}
                       </span>
                     </div>
 
-                    {/* Compact Grid of Registration Fields */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                       {matriculeFiscal && (
                         <div className="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
                           <span className="text-slate-400 block text-[11px] font-mono uppercase">
-                            Matricule Fiscal
+                            {t("provisionModal.taxIdLabel")}
                           </span>
                           <span className="font-mono text-slate-200 font-bold text-xs select-all">
                             {matriculeFiscal}
@@ -784,7 +762,7 @@ export function ProvisionEnterpriseModal({
                       {siegeAddress && (
                         <div className="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
                           <span className="text-slate-400 block text-[11px] font-mono uppercase">
-                            Adresse Siège
+                            {t("provisionModal.hqAddressLabel")}
                           </span>
                           <span className="text-slate-200 truncate block" title={siegeAddress}>
                             {siegeAddress}
@@ -795,7 +773,7 @@ export function ProvisionEnterpriseModal({
                       {devise && (
                         <div className="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
                           <span className="text-slate-400 block text-[11px] font-mono uppercase">
-                            Devise
+                            {t("provisionModal.currencyLabel")}
                           </span>
                           <span className="font-mono text-slate-200 font-semibold">{devise}</span>
                         </div>
@@ -804,7 +782,7 @@ export function ProvisionEnterpriseModal({
                       {commercialRegister && (
                         <div className="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
                           <span className="text-slate-400 block text-[11px] font-mono uppercase">
-                            Registre Commerce
+                            {t("provisionModal.commercialRegisterLabel")}
                           </span>
                           <span className="font-mono text-slate-200 font-semibold">
                             {commercialRegister}
@@ -815,7 +793,7 @@ export function ProvisionEnterpriseModal({
                       {capital && (
                         <div className="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
                           <span className="text-slate-400 block text-[11px] font-mono uppercase">
-                            Capital
+                            {t("provisionModal.capitalLabel")}
                           </span>
                           <span className="font-mono text-slate-200 font-semibold">{capital}</span>
                         </div>
@@ -824,7 +802,7 @@ export function ProvisionEnterpriseModal({
                       {(nameResponsable || surnameResponsable) && (
                         <div className="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
                           <span className="text-slate-400 block text-[11px] font-mono uppercase">
-                            Responsable Légal
+                            {t("provisionModal.legalRepLabel")}
                           </span>
                           <span className="text-slate-200 font-medium">
                             {surnameResponsable} {nameResponsable}{" "}
@@ -834,11 +812,10 @@ export function ProvisionEnterpriseModal({
                       )}
                     </div>
 
-                    {/* Sales Sites */}
                     {sites && sites.length > 0 && (
                       <div className="pt-2 border-t border-slate-800/80 text-xs">
                         <span className="text-slate-400 font-mono text-[11px] block mb-1.5">
-                          Sites de Vente & Dépôts Enregistrés ({sites.length}) :
+                          {t("provisionModal.salesSitesLabel", { count: formatNumber(sites.length) })}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {sites.map((s, idx) => (
@@ -848,7 +825,7 @@ export function ProvisionEnterpriseModal({
                             >
                               {s.gov ? `${s.gov} - ` : ""}
                               {s.address}
-                              {s.isForSale ? " (Point de Vente)" : ""}
+                              {s.isForSale ? t("provisionModal.pointOfSaleSuffix") : ""}
                             </span>
                           ))}
                         </div>
@@ -861,23 +838,25 @@ export function ProvisionEnterpriseModal({
                         <div className="p-3 bg-slate-900/90 border border-cyan-500/30 rounded-xl flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="w-9 h-9 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center p-1 shrink-0">
-                              <img
+                              <Image
                                 src="/images/rne-logo.png"
                                 alt="Logo RNE"
+                                width={20}
+                                height={20}
                                 className="h-5 w-auto object-contain"
                               />
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-bold text-slate-100">
-                                  Document PDF RNE
+                                  {t("provisionModal.rnePdfTitle")}
                                 </span>
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
-                                  Document Téléversé
+                                  {t("provisionModal.rneUploadedBadge")}
                                 </span>
                               </div>
                               <p className="text-[11px] text-slate-400 truncate">
-                                Registre National des Entreprises rattaché
+                                {t("provisionModal.rneAttachedSubtitle")}
                               </p>
                             </div>
                           </div>
@@ -896,17 +875,17 @@ export function ProvisionEnterpriseModal({
                               className="px-3 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
                             >
                               <FileText className="w-3.5 h-3.5" />
-                              <span>Consulter PDF</span>
+                              <span>{t("provisionModal.viewPdfBtn")}</span>
                             </button>
                             {onOpenRneUpload && (
                               <button
                                 type="button"
                                 onClick={onOpenRneUpload}
                                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-300 border border-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
-                                title="Remplacer le document RNE"
+                                title={t("provisionModal.replaceRneTooltip")}
                               >
                                 <Upload className="w-3.5 h-3.5 text-slate-400" />
-                                <span>Remplacer</span>
+                                <span>{t("provisionModal.replaceBtn")}</span>
                               </button>
                             )}
                           </div>
@@ -914,13 +893,15 @@ export function ProvisionEnterpriseModal({
                       ) : (
                         <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <img
+                            <Image
                               src="/images/rne-logo.png"
                               alt="Logo RNE"
+                              width={20}
+                              height={20}
                               className="h-5 w-auto object-contain opacity-70 shrink-0"
                             />
                             <span className="text-xs text-amber-400 font-medium">
-                              Aucun document PDF RNE n&apos;a été rattaché à cette entreprise.
+                              {t("provisionModal.noRneAttached")}
                             </span>
                           </div>
                           {onOpenRneUpload && (
@@ -930,7 +911,7 @@ export function ProvisionEnterpriseModal({
                               className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 active:scale-[0.98]"
                             >
                               <Upload className="w-3.5 h-3.5" />
-                              <span>Uploader RNE</span>
+                              <span>{t("enterprises.uploadRneBtn")}</span>
                             </button>
                           )}
                         </div>
@@ -940,30 +921,27 @@ export function ProvisionEnterpriseModal({
                 </section>
               )}
 
-              {/* ---------------------------------------------------- */}
-              {/* SECTION 4: TENANT ADMINISTRATOR                      */}
-              {/* ---------------------------------------------------- */}
+              {/* SECTION 4: TENANT ADMINISTRATOR */}
               {!isEditingActive && (
                 <section id="sec-admin" className="space-y-3.5 scroll-mt-4">
                   <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
                     <h3 className="text-xs font-mono uppercase tracking-wider text-primary font-semibold flex items-center gap-2">
                       <UserCheck className="w-4 h-4" />
-                      3. Identifiants Administrateur du Tenant
+                      {t("provisionModal.sec3Title")}
                     </h3>
                     <span className="text-[11px] text-muted-foreground font-mono">
-                      Compte principal généré
+                      {t("provisionModal.sec3Badge")}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {/* Admin Username */}
                     <div className="space-y-1">
                       <label
                         htmlFor="prov-admin-username"
                         className="text-xs font-mono uppercase text-muted-foreground flex items-center justify-between"
                       >
                         <span>
-                          Nom d&apos;Utilisateur <span className="text-primary">*</span>
+                          {t("provisionModal.usernameFieldLabel")} <span className="text-primary">*</span>
                         </span>
                       </label>
                       <input
@@ -978,14 +956,13 @@ export function ProvisionEnterpriseModal({
                       />
                     </div>
 
-                    {/* Admin Email */}
                     <div className="space-y-1">
                       <label
                         htmlFor="prov-admin-email"
                         className="text-xs font-mono uppercase text-muted-foreground flex items-center justify-between"
                       >
                         <span>
-                          Email Admin <span className="text-primary">*</span>
+                          {t("provisionModal.adminEmailFieldLabel")} <span className="text-primary">*</span>
                         </span>
                       </label>
                       <input
@@ -1000,24 +977,23 @@ export function ProvisionEnterpriseModal({
                       />
                     </div>
 
-                    {/* Admin Password */}
                     <div className="space-y-1 sm:col-span-2 lg:col-span-1">
                       <label
                         htmlFor="prov-admin-password"
                         className="text-xs font-mono uppercase text-muted-foreground flex items-center justify-between"
                       >
-                        <span>Mot de Passe Administrateur</span>
+                        <span>{t("provisionModal.adminPasswordFieldLabel")}</span>
                         {hasCustomerPassword && !showPasswordOverride ? (
-                          <span className="text-[10px] text-emerald-400 font-sans font-medium">protégé</span>
+                          <span className="text-[10px] text-emerald-400 font-sans font-medium">{t("provisionModal.protectedBadge")}</span>
                         ) : (
-                          <span className="text-[10px] text-slate-500 lowercase">auto si vide</span>
+                          <span className="text-[10px] text-slate-500 lowercase">{t("provisionModal.autoIfEmpty")}</span>
                         )}
                       </label>
                       {hasCustomerPassword && !showPasswordOverride ? (
                         <div className="flex items-center justify-between px-3 py-2 bg-slate-900/80 border border-emerald-500/30 rounded-lg">
                           <div className="flex items-center gap-2 text-xs text-emerald-300">
                             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                            <span>Défini à l&apos;inscription (Chiffré)</span>
+                            <span>{t("provisionModal.setAtRegistrationEncrypted")}</span>
                           </div>
                           <button
                             type="button"
@@ -1025,9 +1001,9 @@ export function ProvisionEnterpriseModal({
                               setShowPasswordOverride(true);
                               setAdminPassword("");
                             }}
-                            className="text-[11px] text-primary hover:underline font-mono"
+                            className="text-[11px] text-primary hover:underline font-mono cursor-pointer"
                           >
-                            Remplacer
+                            {t("provisionModal.replaceBtn")}
                           </button>
                         </div>
                       ) : (
@@ -1039,18 +1015,22 @@ export function ProvisionEnterpriseModal({
                               className="w-full pl-3.5 pr-10 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 font-mono focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
                               value={adminPassword}
                               onChange={(e) => setAdminPassword(e.target.value)}
-                              placeholder={hasCustomerPassword ? "Nouveau mot de passe de remplacement" : "Auto-généré si vide"}
+                              placeholder={
+                                hasCustomerPassword
+                                  ? t("provisionModal.replacementPasswordPlaceholder")
+                                  : t("provisionModal.autoGeneratedIfEmpty")
+                              }
                               disabled={provisioningLoading}
                             />
                             <button
                               type="button"
                               onClick={() => setShowPassword(!showPassword)}
                               className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
-                              title={showPassword ? "Masquer" : "Afficher"}
+                              title={showPassword ? t("provisionModal.hideTooltip") : t("provisionModal.showTooltip")}
                               aria-label={
                                 showPassword
-                                  ? "Masquer le mot de passe"
-                                  : "Afficher le mot de passe"
+                                  ? t("provisionModal.hidePasswordAria")
+                                  : t("provisionModal.showPasswordAria")
                               }
                             >
                               {showPassword ? (
@@ -1068,9 +1048,9 @@ export function ProvisionEnterpriseModal({
                                   setShowPasswordOverride(false);
                                   setAdminPassword("");
                                 }}
-                                className="text-[10px] text-slate-400 hover:text-slate-300 underline"
+                                className="text-[10px] text-slate-400 hover:text-slate-300 underline cursor-pointer"
                               >
-                                Conserver le mot de passe client
+                                {t("provisionModal.keepCustomerPasswordBtn")}
                               </button>
                             </div>
                           )}
@@ -1081,17 +1061,15 @@ export function ProvisionEnterpriseModal({
                 </section>
               )}
 
-              {/* ---------------------------------------------------- */}
-              {/* SECTION 5: PERSONALIZATION & OPTIONS                 */}
-              {/* ---------------------------------------------------- */}
+              {/* SECTION 5: PERSONALIZATION & OPTIONS */}
               <section id="sec-options" className="space-y-4 scroll-mt-4">
                 <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-primary font-semibold flex items-center gap-2">
                     <Palette className="w-4 h-4" />
-                    4. Personnalisation & Paramètres Régionaux
+                    {t("provisionModal.sec4Title")}
                   </h3>
                   <span className="text-[11px] text-muted-foreground font-mono">
-                    Branding & Modules
+                    {t("provisionModal.sec4Badge")}
                   </span>
                 </div>
 
@@ -1102,7 +1080,7 @@ export function ProvisionEnterpriseModal({
                       htmlFor="prov-logo-url"
                       className="text-xs font-mono uppercase text-muted-foreground"
                     >
-                      Logo URL
+                      {t("provisionModal.logoUrlLabel")}
                     </label>
                     <input
                       id="prov-logo-url"
@@ -1110,7 +1088,7 @@ export function ProvisionEnterpriseModal({
                       className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
                       value={logoUrl}
                       onChange={(e) => setLogoUrl(e.target.value)}
-                      placeholder="https://cdn.mon-serveur.com/logo.png"
+                      placeholder="https://cdn.example.com/logo.png"
                       disabled={provisioningLoading}
                     />
                   </div>
@@ -1120,7 +1098,7 @@ export function ProvisionEnterpriseModal({
                       htmlFor="prov-favicon-url"
                       className="text-xs font-mono uppercase text-muted-foreground"
                     >
-                      Favicon URL
+                      {t("provisionModal.faviconUrlLabel")}
                     </label>
                     <input
                       id="prov-favicon-url"
@@ -1128,7 +1106,7 @@ export function ProvisionEnterpriseModal({
                       className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
                       value={faviconUrl}
                       onChange={(e) => setFaviconUrl(e.target.value)}
-                      placeholder="https://cdn.mon-serveur.com/favicon.ico"
+                      placeholder="https://cdn.example.com/favicon.ico"
                       disabled={provisioningLoading}
                     />
                   </div>
@@ -1136,13 +1114,12 @@ export function ProvisionEnterpriseModal({
 
                 {/* Colors, Custom Domain, Language & Currency */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  {/* Primary Color */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-primary-color"
                       className="text-xs font-mono uppercase text-muted-foreground"
                     >
-                      Couleur Primaire
+                      {t("provisionModal.primaryColorLabel")}
                     </label>
                     <div className="flex gap-2 items-center">
                       <input
@@ -1163,13 +1140,12 @@ export function ProvisionEnterpriseModal({
                     </div>
                   </div>
 
-                  {/* Secondary Color */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-secondary-color"
                       className="text-xs font-mono uppercase text-muted-foreground"
                     >
-                      Couleur Secondaire
+                      {t("provisionModal.secondaryColorLabel")}
                     </label>
                     <div className="flex gap-2 items-center">
                       <input
@@ -1190,13 +1166,12 @@ export function ProvisionEnterpriseModal({
                     </div>
                   </div>
 
-                  {/* Custom Domain */}
                   <div className="space-y-1">
                     <label
                       htmlFor="prov-custom-domain"
                       className="text-xs font-mono uppercase text-muted-foreground"
                     >
-                      Domaine Personnalisé
+                      {t("provisionModal.customDomainLabel")}
                     </label>
                     <input
                       id="prov-custom-domain"
@@ -1209,14 +1184,13 @@ export function ProvisionEnterpriseModal({
                     />
                   </div>
 
-                  {/* Language / Currency */}
                   <div className="space-y-1">
                     <label className="text-xs font-mono uppercase text-muted-foreground">
-                      Langue / Devise
+                      {t("provisionModal.languageCurrencyLabel")}
                     </label>
                     <div className="flex gap-1.5">
                       <select
-                        aria-label="Langue"
+                        aria-label={t("provisionModal.languageAria")}
                         className="w-1/2 px-2 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-100 focus:outline-none focus:border-primary cursor-pointer"
                         value={language}
                         onChange={(e) => setLanguage(e.target.value)}
@@ -1227,7 +1201,7 @@ export function ProvisionEnterpriseModal({
                         <option value="ar">AR</option>
                       </select>
                       <select
-                        aria-label="Devise"
+                        aria-label={t("provisionModal.currencyAria")}
                         className="w-1/2 px-2 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-primary cursor-pointer"
                         value={currency}
                         onChange={(e) => setCurrency(e.target.value)}
@@ -1239,13 +1213,12 @@ export function ProvisionEnterpriseModal({
                   </div>
                 </div>
 
-                {/* Optional Modules - Clean Compact Cards */}
+                {/* Optional Modules */}
                 <div className="space-y-2 pt-2">
                   <span className="text-xs font-mono uppercase text-muted-foreground block">
-                    Souscriptions aux Modules Métier
+                    {t("provisionModal.businessModulesLabel")}
                   </span>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                    {/* Module 1: Natural Wood */}
                     <label
                       htmlFor="isSalingWood"
                       className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all select-none ${
@@ -1264,20 +1237,19 @@ export function ProvisionEnterpriseModal({
                       />
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-100">Traitement Bois</span>
+                          <span className="text-xs font-bold text-slate-100">{t("provisionModal.moduleWoodTitle")}</span>
                           {isSalingWood && (
                             <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/15 px-1.5 py-0.2 rounded">
-                              Actif
+                              {t("statuses.active")}
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-slate-400 leading-snug">
-                          Seed tables bois naturel (m³, colis, essences)
+                          {t("provisionModal.moduleWoodDesc")}
                         </p>
                       </div>
                     </label>
 
-                    {/* Module 2: Chantiers */}
                     <label
                       htmlFor="isManagingConstructions"
                       className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all select-none ${
@@ -1296,20 +1268,19 @@ export function ProvisionEnterpriseModal({
                       />
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-100">Module Chantiers</span>
+                          <span className="text-xs font-bold text-slate-100">{t("provisionModal.moduleConstructionsTitle")}</span>
                           {isManagingConstructions && (
                             <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/15 px-1.5 py-0.2 rounded">
-                              Actif
+                              {t("statuses.active")}
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-slate-400 leading-snug">
-                          Gestion des chantiers & approvisionnements
+                          {t("provisionModal.moduleConstructionsDesc")}
                         </p>
                       </div>
                     </label>
 
-                    {/* Module 3: Production */}
                     <label
                       htmlFor="isManagingProduction"
                       className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all select-none ${
@@ -1329,16 +1300,16 @@ export function ProvisionEnterpriseModal({
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs font-bold text-slate-100">
-                            Module Production
+                            {t("provisionModal.moduleProductionTitle")}
                           </span>
                           {isManagingProduction && (
                             <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/15 px-1.5 py-0.2 rounded">
-                              Actif
+                              {t("statuses.active")}
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-slate-400 leading-snug">
-                          Ateliers d&apos;usinage, ordres de production
+                          {t("provisionModal.moduleProductionDesc")}
                         </p>
                       </div>
                     </label>
@@ -1346,9 +1317,7 @@ export function ProvisionEnterpriseModal({
                 </div>
               </section>
 
-              {/* ---------------------------------------------------- */}
-              {/* SECTION 6: INTERNAL NOTES                            */}
-              {/* ---------------------------------------------------- */}
+              {/* SECTION 6: INTERNAL NOTES */}
               <section id="sec-notes" className="space-y-2 scroll-mt-4">
                 <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
                   <div className="flex items-center gap-2">
@@ -1357,11 +1326,11 @@ export function ProvisionEnterpriseModal({
                       htmlFor="prov-internal-notes"
                       className="text-xs font-mono uppercase tracking-wider text-primary font-semibold cursor-pointer"
                     >
-                      5. Notes Internes & Données Réservées
+                      {t("provisionModal.sec5Title")}
                     </label>
                     {notes && notes.trim().startsWith("{") && (
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                        JSON brut conservé
+                        {t("provisionModal.rawJsonPreserved")}
                       </span>
                     )}
                   </div>
@@ -1375,12 +1344,12 @@ export function ProvisionEnterpriseModal({
                       {isNotesExpanded ? (
                         <>
                           <ChevronUp className="w-3.5 h-3.5" />
-                          <span>Réduire</span>
+                          <span>{t("provisionModal.collapseBtn")}</span>
                         </>
                       ) : (
                         <>
                           <ChevronDown className="w-3.5 h-3.5" />
-                          <span>Agrandir</span>
+                          <span>{t("provisionModal.expandBtn")}</span>
                         </>
                       )}
                     </button>
@@ -1394,46 +1363,42 @@ export function ProvisionEnterpriseModal({
                   }`}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Notes spéciales pour ce compte, conditions contractuelles..."
+                  placeholder={t("provisionModal.notesPlaceholder")}
                   disabled={provisioningLoading}
                 />
               </section>
             </div>
 
-            {/* ======================================================== */}
-            {/* D. STICKY FOOTER — CRITICAL REQUIREMENT                 */}
-            {/* ======================================================== */}
+            {/* D. STICKY FOOTER */}
             <footer className="shrink-0 px-5 sm:px-6 py-3.5 bg-slate-950/95 border-t border-slate-800/80 flex items-center justify-between gap-4 z-10 backdrop-blur-md">
-              {/* Left Side: Status / Validation feedback */}
               <div className="flex items-center gap-2 text-xs font-mono min-w-0">
                 {provisioningLoading ? (
                   <span className="flex items-center gap-2 text-amber-400 truncate">
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    <span className="truncate">Provisionnement du locataire en cours...</span>
+                    <span className="truncate">{t("provisionModal.statusProvisioning")}</span>
                   </span>
                 ) : !isNameValid ? (
                   <span className="flex items-center gap-1.5 text-amber-400 truncate">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Nom d&apos;entreprise requis</span>
+                    <span className="truncate">{t("provisionModal.validationNameRequired")}</span>
                   </span>
                 ) : !isAdminValid ? (
                   <span className="flex items-center gap-1.5 text-amber-400 truncate">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Email admin requis</span>
+                    <span className="truncate">{t("provisionModal.validationAdminEmailRequired")}</span>
                   </span>
                 ) : (
                   <span className="flex items-center gap-1.5 text-emerald-400 font-medium truncate">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                     <span className="truncate">
                       {isEditingActive
-                        ? "Prêt à enregistrer"
-                        : "Prêt pour le provisionnement"}
+                        ? t("provisionModal.readyToSave")
+                        : t("provisionModal.readyToProvision")}
                     </span>
                   </span>
                 )}
               </div>
 
-              {/* Right Side: Cancel & Primary Action Button */}
               <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
@@ -1441,7 +1406,7 @@ export function ProvisionEnterpriseModal({
                   disabled={provisioningLoading}
                   className="px-4 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-mono font-medium transition-colors disabled:opacity-40 cursor-pointer"
                 >
-                  Annuler
+                  {t("common.cancel")}
                 </button>
 
                 <button
@@ -1452,22 +1417,22 @@ export function ProvisionEnterpriseModal({
                   {provisioningLoading ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>PROVISIONNEMENT...</span>
+                      <span>{t("provisionModal.provisioningBtn")}</span>
                     </>
                   ) : isEditingActive ? (
                     <>
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>ENREGISTRER LES MODIFICATIONS</span>
+                      <span>{t("provisionModal.saveChangesBtn")}</span>
                     </>
                   ) : existingId ? (
                     <>
                       <Shield className="w-4 h-4" />
-                      <span>PROVISIONNER L&apos;ENTREPRISE</span>
+                      <span>{t("provisionModal.provisionEnterpriseBtn")}</span>
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4" />
-                      <span>CRÉER & PROVISIONNER</span>
+                      <span>{t("provisionModal.createProvisionBtn")}</span>
                     </>
                   )}
                 </button>

@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     return NextResponse.json(data);
   } catch (error: unknown) {
     console.error("Error in GET /api/mobile/builds/next-version:", error);
-    const statusCode = (error as any)?.statusCode || 500;
+    const statusCode = (error as { statusCode?: number })?.statusCode || 500;
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to retrieve next version suggestion." },
       { status: statusCode }

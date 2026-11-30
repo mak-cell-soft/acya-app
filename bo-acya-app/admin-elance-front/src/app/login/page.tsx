@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
+import LanguageSelector from "@/components/LanguageSelector";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export default function LoginPage() {
+  const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -26,7 +29,7 @@ export default function LoginPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Invalid credentials");
+        throw new Error(data.error || t("auth.invalidCredentials"));
       }
 
       if (data.token) {
@@ -37,8 +40,8 @@ export default function LoginPage() {
       }
 
       router.push("/");
-    } catch (err: any) {
-      const msg = typeof err?.message === "string" ? err.message : "An error occurred";
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : t("common.errorOccurred");
       setError(msg.slice(0, 200));
     } finally {
       setLoading(false);
@@ -47,10 +50,14 @@ export default function LoginPage() {
 
   return (
     <div className="w-full h-full flex items-center justify-center relative overflow-hidden bg-background px-4">
+      <div className="absolute top-6 right-6 z-20">
+        <LanguageSelector />
+      </div>
+
       {/* Background gradients */}
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl -translate-x-1/2 -translate-y-1/2"></div>
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl translate-x-1/2 translate-y-1/2"></div>
-      
+
       <div className="w-full max-w-md glass-panel p-8 rounded-2xl relative z-10 space-y-6 border border-border/50 animate-in fade-in duration-500 bg-card/50 backdrop-blur-md">
         <div className="text-center space-y-4">
           <div className="flex justify-center">
@@ -76,9 +83,9 @@ export default function LoginPage() {
           </div>
           <div className="space-y-2">
             <h1 className="text-2xl font-bold font-mono tracking-tight text-gradient bg-clip-text text-transparent bg-gradient-to-r from-primary to-purple-400">
-              ACYA // COMMAND CENTER
+              {t("auth.title")}
             </h1>
-            <p className="text-sm text-muted-foreground">Sign in to manage the multi-tenant registry</p>
+            <p className="text-sm text-muted-foreground">{t("auth.subtitle")}</p>
           </div>
         </div>
 
@@ -91,7 +98,7 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-mono uppercase text-muted-foreground font-medium" htmlFor="username">
-              Username
+              {t("auth.usernameLabel")}
             </label>
             <input
               id="username"
@@ -102,13 +109,13 @@ export default function LoginPage() {
               className="w-full px-4 py-2.5 bg-secondary/50 border border-border/50 rounded-lg text-sm focus:outline-none focus:border-primary focus:shadow-[0_0_0_2px_rgba(16,185,129,0.15)] transition-[border-color,box-shadow] text-foreground"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. admin"
+              placeholder={t("auth.usernamePlaceholder")}
             />
           </div>
 
           <div className="space-y-1">
             <label className="text-xs font-mono uppercase text-muted-foreground font-medium" htmlFor="password">
-              Password
+              {t("auth.passwordLabel")}
             </label>
             <div className="relative flex items-center">
               <input
@@ -126,7 +133,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-1 p-2 text-muted-foreground hover:text-foreground transition-[color,transform] active:scale-[0.96] rounded-md flex items-center justify-center cursor-pointer min-w-[40px] min-h-[40px]"
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
               >
                 {showPassword ? (
                   <EyeOff className="w-4 h-4 transition-all duration-200" />
@@ -142,7 +149,7 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full py-2.5 bg-primary text-primary-foreground font-medium rounded-lg hover:bg-primary/90 active:scale-[0.96] transition-[transform,background-color] text-sm font-mono cursor-pointer flex items-center justify-center gap-2 select-none"
           >
-            {loading ? "AUTHENTICATING..." : "ACCESS COMMAND CORE"}
+            {loading ? t("auth.authenticating") : t("auth.submitButton")}
           </button>
         </form>
       </div>

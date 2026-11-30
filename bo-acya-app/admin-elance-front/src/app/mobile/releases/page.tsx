@@ -2,19 +2,19 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { 
-  Sparkles, 
-  Smartphone, 
-  RefreshCw, 
-  Download, 
-  CheckCircle2, 
-  Loader2, 
-  Eye, 
-  Copy, 
-  Check, 
-  ShieldCheck, 
-  Search, 
-  X, 
+import {
+  Sparkles,
+  Smartphone,
+  RefreshCw,
+  Download,
+  CheckCircle2,
+  Loader2,
+  Eye,
+  Copy,
+  Check,
+  ShieldCheck,
+  Search,
+  X,
   AlertTriangle,
   HardDrive,
   Calendar,
@@ -25,8 +25,10 @@ import {
   Flame
 } from "lucide-react";
 import { MobileRelease, MobileTenantSummary, MobileTenantUser } from "@/types/mobile";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export default function MobileReleasesPage() {
+  const { t, formatDateTime, formatFileSize, formatNumber } = useI18n();
   const [releases, setReleases] = useState<MobileRelease[]>([]);
   const [currentReleases, setCurrentReleases] = useState<MobileRelease[]>([]);
   const [tenants, setTenants] = useState<MobileTenantSummary[]>([]);
@@ -63,7 +65,7 @@ export default function MobileReleasesPage() {
       ]);
 
       if (!releasesRes.ok) {
-        throw new Error(`Failed to load releases (${releasesRes.status})`);
+        throw new Error(t("mobile.releases.loadStatusError", { status: releasesRes.status }));
       }
 
       const releasesData: MobileRelease[] = await releasesRes.json();
@@ -81,72 +83,67 @@ export default function MobileReleasesPage() {
 
       setError("");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load mobile releases.");
+      setError(err instanceof Error ? err.message : t("mobile.releases.loadError"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
-    fetchReleasesData();
+    const timer = setTimeout(() => {
+      void fetchReleasesData();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [fetchReleasesData]);
 
-  // Format bytes into human-readable size
-  const formatFileSize = (bytes: number | null | undefined): string => {
-    if (!bytes || bytes <= 0) return "—";
-    const mb = bytes / (1024 * 1024);
-    return `${mb.toFixed(2)} MB`;
-  };
-
-  // Format UTC dates
-  const formatDate = (isoString?: string | null): string => {
-    if (!isoString) return "—";
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return "—";
-    return new Intl.DateTimeFormat("en-US", {
+  const formatReleaseDate = (isoString?: string | null): string => {
+    return formatDateTime(isoString, {
       month: "short",
       day: "numeric",
       year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
       timeZoneName: "short",
-    }).format(d);
+      hour12: false,
+    });
   };
 
-  // Copy SHA-256 to clipboard
+  const formatEnv = (env?: string | null) => {
+    const lower = (env || "production").toLowerCase();
+    if (lower === "staging") return t("mobile.shared.envStaging");
+    if (lower === "development") return t("mobile.shared.envDevelopment");
+    return t("mobile.shared.envProduction");
+  };
+
   const handleCopySha256 = (sha: string) => {
     navigator.clipboard.writeText(sha);
     setCopiedSha(true);
     setTimeout(() => setCopiedSha(false), 2000);
   };
 
-  // Open Drawer
   const handleOpenDetails = (release: MobileRelease) => {
     setSelectedRelease(release);
     setCopiedSha(false);
     setIsDrawerOpen(true);
   };
 
-  // Secure download trigger using authenticated backend tokens
   const handleDownload = async (release: MobileRelease) => {
     setDownloadingId(release.id);
     try {
-      // Use the underlying mobileBuildId to request the short-lived download token
       const res = await fetch(`/api/mobile/builds/${release.mobileBuildId}/download`, {
         method: "POST",
       });
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || `Download failed with HTTP ${res.status}`);
+        throw new Error(errorData.error || t("mobile.releases.downloadHttpError", { status: res.status }));
       }
 
       const data = await res.json();
       if (!data.downloadUrl) {
-        throw new Error("No download URL returned by authorization service.");
+        throw new Error(t("mobile.releases.noDownloadUrlError"));
       }
 
-      // Trigger browser download via invisible anchor
       const link = document.createElement("a");
       link.href = data.downloadUrl;
       link.download = data.fileName || `${release.tenantId}-v${release.version}.apk`;
@@ -156,12 +153,16 @@ export default function MobileReleasesPage() {
 
       setToast({
         type: "success",
-        message: `✓ Download initiated for ${release.tenantId.toUpperCase()} v${release.version} (#${release.buildNumber})`,
+        message: t("mobile.releases.downloadInitiatedToast", {
+          tenant: release.tenantId.toUpperCase(),
+          version: release.version,
+          buildNumber: release.buildNumber,
+        }),
       });
     } catch (err: unknown) {
       setToast({
         type: "error",
-        message: err instanceof Error ? err.message : "Failed to initiate download.",
+        message: err instanceof Error ? err.message : t("mobile.releases.downloadFailedToast"),
       });
     } finally {
       setDownloadingId(null);
@@ -180,7 +181,7 @@ export default function MobileReleasesPage() {
       const res = await fetch(`/api/mobile/tenants/${encodeURIComponent(rel.tenantId)}/users`);
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || `Failed to fetch users (${res.status})`);
+        throw new Error(errData.error || t("mobile.releases.fetchUsersError", { status: res.status }));
       }
       const users: MobileTenantUser[] = await res.json();
       setTenantUsers(users);
@@ -188,7 +189,7 @@ export default function MobileReleasesPage() {
         setSelectedUserId(users[0].id);
       }
     } catch (err: unknown) {
-      setUserLoadError(err instanceof Error ? err.message : "Failed to load tenant users.");
+      setUserLoadError(err instanceof Error ? err.message : t("mobile.releases.loadUsersError"));
     } finally {
       setLoadingUsers(false);
     }
@@ -211,7 +212,7 @@ export default function MobileReleasesPage() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.message || data.error || `Failed to send email (${res.status})`);
+        throw new Error(data.message || data.error || t("mobile.releases.sendEmailHttpError", { status: res.status }));
       }
 
       const recipientName =
@@ -226,24 +227,23 @@ export default function MobileReleasesPage() {
         selectedUser?.email?.trim() ||
         data.recipient?.trim() ||
         data.recipientEmail?.trim() ||
-        "recipient";
+        t("mobile.releases.recipientFallback");
 
       setToast({
         type: "success",
-        message: `Mobile app invitation sent successfully to ${recipientIdentity}.`,
+        message: t("mobile.releases.sendSuccessToast", { recipient: recipientIdentity }),
       });
       setSendModalOpen(false);
     } catch (err: unknown) {
       setToast({
         type: "error",
-        message: err instanceof Error ? err.message : "Failed to send mobile app email.",
+        message: err instanceof Error ? err.message : t("mobile.releases.sendEmailFallbackError"),
       });
     } finally {
       setSendingEmail(false);
     }
   };
 
-  // Filtered releases history
   const filteredReleases = useMemo(() => {
     return releases.filter((r) => {
       const matchesTenant = tenantFilter === "ALL" || r.tenantId.toLowerCase() === tenantFilter.toLowerCase();
@@ -266,10 +266,10 @@ export default function MobileReleasesPage() {
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       {/* Toast Notification */}
       {toast && (
-        <div 
+        <div
           className={`fixed top-6 right-6 z-50 px-4 py-3 rounded-lg shadow-xl border flex items-center gap-3 font-mono text-sm transition-all duration-300 animate-in fade-in slide-in-from-top-2 ${
-            toast.type === "success" 
-              ? "bg-slate-900 border-emerald-500/40 text-emerald-400 shadow-emerald-500/10" 
+            toast.type === "success"
+              ? "bg-slate-900 border-emerald-500/40 text-emerald-400 shadow-emerald-500/10"
               : "bg-slate-900 border-rose-500/40 text-rose-400 shadow-rose-500/10"
           }`}
         >
@@ -279,9 +279,10 @@ export default function MobileReleasesPage() {
             <AlertTriangle className="w-5 h-5 shrink-0 text-rose-400" />
           )}
           <span className="text-slate-100 font-medium">{toast.message}</span>
-          <button 
-            type="button" 
+          <button
+            type="button"
             onClick={() => setToast(null)}
+            aria-label={t("common.close")}
             className="text-slate-400 hover:text-white ml-2 text-xs cursor-pointer"
           >
             ✕
@@ -291,28 +292,27 @@ export default function MobileReleasesPage() {
 
       {/* Top Header & Navigation Tabs */}
       <div className="space-y-4">
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-border/60 pb-3">
+        <div className="flex items-center gap-2 border-b border-border/60 pb-3 overflow-x-auto">
           <Link
             href="/mobile/firebase"
-            className="px-4 py-2 rounded-lg text-sm font-medium font-mono text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-[background-color,color] flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 rounded-lg text-sm font-medium font-mono text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-[background-color,color] flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Flame className="w-4 h-4" />
-            <span>Firebase Apps</span>
+            <span>{t("mobile.tabs.firebaseApps")}</span>
           </Link>
           <Link
             href="/mobile/builds"
-            className="px-4 py-2 rounded-lg text-sm font-medium font-mono text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-[background-color,color] flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 rounded-lg text-sm font-medium font-mono text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-[background-color,color] flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Smartphone className="w-4 h-4" />
-            <span>Builds</span>
+            <span>{t("mobile.tabs.builds")}</span>
           </Link>
           <Link
             href="/mobile/releases"
-            className="px-4 py-2 rounded-lg text-sm font-medium font-mono bg-primary/10 text-primary border border-primary/20 flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 rounded-lg text-sm font-medium font-mono bg-primary/10 text-primary border border-primary/20 flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Releases</span>
+            <span>{t("mobile.tabs.releases")}</span>
           </Link>
         </div>
 
@@ -320,22 +320,22 @@ export default function MobileReleasesPage() {
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-white flex items-center gap-3">
               <Sparkles className="text-primary w-8 h-8" />
-              <span>Mobile Releases</span>
+              <span>{t("mobile.releases.title")}</span>
             </h1>
             <p className="text-muted-foreground mt-1 text-sm font-sans">
-              Explicitly published production APK releases approved for distribution to enterprise tenants.
+              {t("mobile.releases.subtitle")}
             </p>
           </div>
 
           <div className="flex items-center gap-3">
-            <button 
+            <button
               type="button"
-              onClick={fetchReleasesData}
+              onClick={() => void fetchReleasesData()}
               disabled={loading}
               className="px-4 py-2 bg-slate-800 hover:bg-slate-700 active:scale-[0.96] text-white rounded-md transition-[transform,background-color] cursor-pointer flex items-center gap-2 text-sm font-mono border border-slate-700 select-none"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-primary" : ""}`} />
-              <span>REFRESH</span>
+              <span>{t("mobile.shared.refreshUpper")}</span>
             </button>
           </div>
         </div>
@@ -349,10 +349,11 @@ export default function MobileReleasesPage() {
             <span>{error}</span>
           </div>
           <button
-            onClick={fetchReleasesData}
+            type="button"
+            onClick={() => void fetchReleasesData()}
             className="text-xs underline hover:text-white cursor-pointer font-bold"
           >
-            Retry
+            {t("common.retry")}
           </button>
         </div>
       )}
@@ -362,52 +363,58 @@ export default function MobileReleasesPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-white flex items-center gap-2 font-mono">
             <Tag className="w-5 h-5 text-emerald-400" />
-            <span>Active Current Releases by Tenant</span>
+            <span>{t("mobile.releases.activeCurrentTitle")}</span>
           </h2>
           <span className="text-xs font-mono text-muted-foreground">
-            {currentReleases.length} {currentReleases.length === 1 ? "tenant released" : "tenants released"}
+            {currentReleases.length === 1
+              ? t("mobile.releases.tenantsReleasedSingular", { count: formatNumber(currentReleases.length) })
+              : t("mobile.releases.tenantsReleasedPlural", { count: formatNumber(currentReleases.length) })}
           </span>
         </div>
 
         {currentReleases.length === 0 && !loading ? (
           <div className="p-8 text-center text-muted-foreground font-mono text-sm border border-dashed border-zinc-800 rounded-xl bg-card/20 space-y-2">
-            <div className="text-zinc-300 font-semibold">No Published Releases Yet</div>
+            <div className="text-zinc-300 font-semibold">{t("mobile.releases.noPublishedTitle")}</div>
             <div className="text-xs text-muted-foreground max-w-md mx-auto">
-              Select a successful build in the <Link href="/mobile/builds" className="text-primary underline">Mobile Builds</Link> page and click <strong>Publish Release</strong> to authorize customer distribution.
+              {t("mobile.releases.noPublishedBefore")}{" "}
+              <Link href="/mobile/builds" className="text-primary underline">{t("mobile.releases.noPublishedLink")}</Link>{" "}
+              {t("mobile.releases.noPublishedMid")}{" "}
+              <strong>{t("mobile.releases.noPublishedStrong")}</strong>{" "}
+              {t("mobile.releases.noPublishedAfter")}
             </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {currentReleases.map((rel) => (
-              <div 
+              <div
                 key={rel.id}
                 className="glass-panel p-5 rounded-xl border border-emerald-500/30 bg-card/40 space-y-4 hover:border-emerald-500/50 transition-colors shadow-[0_0_20px_rgba(16,185,129,0.06)]"
               >
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Tenant Enterprise</div>
+                    <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider">{t("mobile.releases.tenantEnterpriseLabel")}</div>
                     <div className="text-lg font-bold text-white font-mono mt-0.5">{rel.tenantId.toUpperCase()}</div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shrink-0">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>CURRENT RELEASE</span>
+                    <span>{t("mobile.releases.currentReleaseBadge")}</span>
                   </span>
                 </div>
 
                 <div className="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800/80 space-y-2 font-mono text-xs">
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Version:</span>
+                    <span className="text-muted-foreground">{t("mobile.shared.versionColon")}</span>
                     <span className="text-white font-semibold tabular-nums">v{rel.version} (#{rel.buildNumber})</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Published:</span>
-                    <span className="text-zinc-300">{formatDate(rel.publishedAt)}</span>
+                    <span className="text-muted-foreground">{t("mobile.releases.publishedLabel")}</span>
+                    <span className="text-zinc-300">{formatReleaseDate(rel.publishedAt)}</span>
                   </div>
                   <div className="flex justify-between items-start">
-                    <span className="text-muted-foreground">Published By:</span>
+                    <span className="text-muted-foreground">{t("mobile.releases.publishedByLabel")}</span>
                     <div className="text-right max-w-[170px]">
-                      <div className="text-zinc-300 truncate" title={rel.publishedByName || rel.publishedBy || "Admin"}>
-                        {rel.publishedByName || rel.publishedBy || "Admin"}
+                      <div className="text-zinc-300 truncate" title={rel.publishedByName || rel.publishedBy || t("mobile.shared.adminFallback")}>
+                        {rel.publishedByName || rel.publishedBy || t("mobile.shared.adminFallback")}
                       </div>
                       {rel.publishedByEmail && rel.publishedByName && rel.publishedByEmail.toLowerCase() !== rel.publishedByName.toLowerCase() && (
                         <div className="text-[10px] text-zinc-400 font-mono truncate" title={rel.publishedByEmail}>
@@ -417,7 +424,7 @@ export default function MobileReleasesPage() {
                     </div>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">APK Size:</span>
+                    <span className="text-muted-foreground">{t("mobile.releases.apkSizeLabel")}</span>
                     <span className="text-emerald-400 font-semibold tabular-nums">{formatFileSize(rel.artifactSize)}</span>
                   </div>
                 </div>
@@ -425,38 +432,39 @@ export default function MobileReleasesPage() {
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => handleDownload(rel)}
+                    onClick={() => void handleDownload(rel)}
                     disabled={downloadingId === rel.id}
                     className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.96] text-white rounded-lg transition-[transform,background-color] cursor-pointer flex items-center justify-center gap-2 text-xs font-mono font-medium disabled:opacity-50 select-none shadow-[0_0_12px_rgba(16,185,129,0.25)]"
                   >
                     {downloadingId === rel.id ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Authorizing...</span>
+                        <span>{t("mobile.releases.authorizing")}</span>
                       </>
                     ) : (
                       <>
                         <Download className="w-3.5 h-3.5" />
-                        <span>Download APK</span>
+                        <span>{t("mobile.releases.downloadApk")}</span>
                       </>
                     )}
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => handleOpenSendModal(rel)}
+                    onClick={() => void handleOpenSendModal(rel)}
                     className="flex-1 py-2 px-3 bg-corp-blue-600 hover:bg-corp-blue-500 active:scale-[0.96] text-white rounded-lg transition-[transform,background-color] cursor-pointer flex items-center justify-center gap-2 text-xs font-mono font-medium select-none shadow-[0_0_12px_rgba(20,70,160,0.25)]"
-                    title="Send Mobile App Invitation Email"
+                    title={t("mobile.releases.sendMobileAppTooltip")}
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send Mobile App</span>
+                    <span>{t("mobile.releases.sendMobileApp")}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleOpenDetails(rel)}
                     className="p-2 bg-secondary hover:bg-secondary/80 active:scale-[0.96] text-secondary-foreground rounded-lg transition-[transform,background-color] cursor-pointer select-none"
-                    title="View Release Details"
+                    title={t("mobile.releases.viewReleaseDetailsTooltip")}
+                    aria-label={t("mobile.releases.viewReleaseDetailsTooltip")}
                   >
                     <Eye className="w-4 h-4" />
                   </button>
@@ -472,22 +480,23 @@ export default function MobileReleasesPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-white flex items-center gap-2 font-mono">
             <History className="w-5 h-5 text-primary" />
-            <span>Release Distribution History</span>
+            <span>{t("mobile.releases.historyTitle")}</span>
           </h2>
           <span className="text-xs font-mono text-muted-foreground tabular-nums">
-            Showing {filteredReleases.length} of {releases.length} releases
+            {t("mobile.releases.showingReleases", {
+              shown: formatNumber(filteredReleases.length),
+              total: formatNumber(releases.length),
+            })}
           </span>
         </div>
 
-        {/* Filters & Search Control Bar */}
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-card/50 p-4 rounded-xl border border-border">
-          {/* Search */}
           <div className="flex items-center gap-2 flex-1 max-w-md">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
                 type="text"
-                placeholder="Search tenant, version, notes, publisher..."
+                placeholder={t("mobile.releases.searchPlaceholder")}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full bg-background border border-border rounded-lg pl-9 pr-4 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
@@ -495,18 +504,17 @@ export default function MobileReleasesPage() {
             </div>
           </div>
 
-          {/* Tenant Selector */}
           <div className="flex items-center gap-2">
-            <label className="text-xs font-mono text-muted-foreground uppercase">Tenant:</label>
+            <label className="text-xs font-mono text-muted-foreground uppercase">{t("mobile.shared.tenantColon")}</label>
             <select
               value={tenantFilter}
               onChange={(e) => setTenantFilter(e.target.value)}
               className="bg-background border border-border rounded-lg px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
             >
-              <option value="ALL">ALL TENANTS</option>
-              {tenants.map((t) => (
-                <option key={t.slug} value={t.slug}>
-                  {t.name.toUpperCase()} ({t.slug})
+              <option value="ALL">{t("mobile.shared.allTenants").toUpperCase()}</option>
+              {tenants.map((tenant) => (
+                <option key={tenant.slug} value={tenant.slug}>
+                  {tenant.name.toUpperCase()} ({tenant.slug})
                 </option>
               ))}
             </select>
@@ -519,14 +527,14 @@ export default function MobileReleasesPage() {
             <table className="w-full text-left border-collapse text-xs font-mono">
               <thead>
                 <tr className="border-b border-border/80 bg-muted/30 text-muted-foreground uppercase tracking-wider text-[11px]">
-                  <th className="p-3 pl-4">Tenant</th>
-                  <th className="p-3">Version</th>
-                  <th className="p-3">Build #</th>
-                  <th className="p-3">Release State</th>
-                  <th className="p-3">APK Artifact</th>
-                  <th className="p-3">Published Date</th>
-                  <th className="p-3">Published By</th>
-                  <th className="p-3 pr-4 text-right">Actions</th>
+                  <th className="p-3 pl-4">{t("mobile.releases.colTenant")}</th>
+                  <th className="p-3">{t("mobile.releases.colVersion")}</th>
+                  <th className="p-3">{t("mobile.releases.colBuildNum")}</th>
+                  <th className="p-3">{t("mobile.releases.colReleaseState")}</th>
+                  <th className="p-3">{t("mobile.releases.colApkArtifact")}</th>
+                  <th className="p-3">{t("mobile.releases.colPublishedDate")}</th>
+                  <th className="p-3">{t("mobile.releases.colPublishedBy")}</th>
+                  <th className="p-3 pr-4 text-right">{t("mobile.releases.colActions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
@@ -535,20 +543,20 @@ export default function MobileReleasesPage() {
                     <td colSpan={8} className="p-8 text-center text-muted-foreground">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                        <span>Loading release records...</span>
+                        <span>{t("mobile.releases.loadingRecords")}</span>
                       </div>
                     </td>
                   </tr>
                 ) : filteredReleases.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="p-8 text-center text-muted-foreground">
-                      No release records match the current filters.
+                      {t("mobile.releases.noMatchingRecords")}
                     </td>
                   </tr>
                 ) : (
                   filteredReleases.map((rel) => (
-                    <tr 
-                      key={rel.id} 
+                    <tr
+                      key={rel.id}
                       className="hover:bg-muted/20 transition-colors group cursor-pointer"
                       onClick={() => handleOpenDetails(rel)}
                     >
@@ -565,11 +573,11 @@ export default function MobileReleasesPage() {
                         {rel.isCurrent ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                             <CheckCircle2 className="w-3 h-3" />
-                            CURRENT
+                            {t("mobile.releases.currentBadge")}
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
-                            PREVIOUS
+                            {t("mobile.releases.previousBadge")}
                           </span>
                         )}
                       </td>
@@ -579,12 +587,12 @@ export default function MobileReleasesPage() {
                           <span>{formatFileSize(rel.artifactSize)}</span>
                         </div>
                       </td>
-                      <td className="p-3 text-muted-foreground">
-                        {formatDate(rel.publishedAt)}
+                      <td className="p-3 text-muted-foreground whitespace-nowrap">
+                        {formatReleaseDate(rel.publishedAt)}
                       </td>
                       <td className="p-3 text-zinc-300 max-w-[160px]">
-                        <div className="truncate text-xs font-medium text-zinc-200" title={rel.publishedByName || rel.publishedBy || "Admin"}>
-                          {rel.publishedByName || rel.publishedBy || "Admin"}
+                        <div className="truncate text-xs font-medium text-zinc-200" title={rel.publishedByName || rel.publishedBy || t("mobile.shared.adminFallback")}>
+                          {rel.publishedByName || rel.publishedBy || t("mobile.shared.adminFallback")}
                         </div>
                         {rel.publishedByEmail && rel.publishedByName && rel.publishedByEmail.toLowerCase() !== rel.publishedByName.toLowerCase() && (
                           <div className="truncate text-[10px] text-zinc-400 font-mono" title={rel.publishedByEmail}>
@@ -596,10 +604,11 @@ export default function MobileReleasesPage() {
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
-                            onClick={() => handleDownload(rel)}
+                            onClick={() => void handleDownload(rel)}
                             disabled={downloadingId === rel.id}
                             className="p-1.5 hover:bg-emerald-500/20 text-emerald-400 rounded transition-colors cursor-pointer disabled:opacity-50 select-none"
-                            title="Download APK"
+                            title={t("mobile.releases.downloadApk")}
+                            aria-label={t("mobile.releases.downloadApk")}
                           >
                             {downloadingId === rel.id ? (
                               <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
@@ -611,7 +620,8 @@ export default function MobileReleasesPage() {
                             type="button"
                             onClick={() => handleOpenDetails(rel)}
                             className="p-1.5 hover:bg-zinc-800 text-muted-foreground hover:text-white rounded transition-colors cursor-pointer select-none"
-                            title="View Details"
+                            title={t("mobile.releases.viewDetailsTooltip")}
+                            aria-label={t("mobile.releases.viewDetailsTooltip")}
                           >
                             <Eye className="w-4 h-4" />
                           </button>
@@ -629,7 +639,7 @@ export default function MobileReleasesPage() {
       {/* Slide-over Release Details Drawer */}
       {isDrawerOpen && selectedRelease && (
         <div className="fixed inset-0 z-50 overflow-hidden">
-          <div 
+          <div
             className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity animate-in fade-in duration-300"
             onClick={() => setIsDrawerOpen(false)}
           />
@@ -648,7 +658,10 @@ export default function MobileReleasesPage() {
                       <span className="text-muted-foreground">v{selectedRelease.version}</span>
                     </h2>
                     <p className="text-xs text-muted-foreground font-mono">
-                      Release #{selectedRelease.id} · Build #{selectedRelease.buildNumber}
+                      {t("mobile.releases.releaseBuildSubtitle", {
+                        releaseId: selectedRelease.id,
+                        buildNumber: selectedRelease.buildNumber,
+                      })}
                     </p>
                   </div>
                 </div>
@@ -656,6 +669,7 @@ export default function MobileReleasesPage() {
                 <button
                   type="button"
                   onClick={() => setIsDrawerOpen(false)}
+                  aria-label={t("common.close")}
                   className="p-1.5 rounded-lg text-muted-foreground hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer select-none"
                 >
                   <X className="w-5 h-5" />
@@ -664,7 +678,6 @@ export default function MobileReleasesPage() {
 
               {/* Drawer Content */}
               <div className="flex-1 overflow-y-auto p-5 space-y-6">
-                {/* Release State Banner */}
                 <div className={`p-4 rounded-xl border flex items-center justify-between ${
                   selectedRelease.isCurrent
                     ? "border-emerald-500/40 bg-emerald-500/10"
@@ -678,12 +691,12 @@ export default function MobileReleasesPage() {
                     )}
                     <div>
                       <div className="text-xs font-bold font-mono text-white">
-                        {selectedRelease.isCurrent ? "CURRENT ACTIVE RELEASE" : "PREVIOUS RELEASE"}
+                        {selectedRelease.isCurrent ? t("mobile.shared.currentActiveRelease") : t("mobile.releases.previousReleaseBanner")}
                       </div>
                       <div className="text-[11px] text-muted-foreground font-sans">
-                        {selectedRelease.isCurrent 
-                          ? "This version is currently approved and distributed to this tenant."
-                          : "This release was superseded by a newer release."}
+                        {selectedRelease.isCurrent
+                          ? t("mobile.releases.currentReleaseDesc")
+                          : t("mobile.releases.previousReleaseDesc")}
                       </div>
                     </div>
                   </div>
@@ -693,40 +706,40 @@ export default function MobileReleasesPage() {
                 <div className="space-y-3">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1.5">
                     <Tag className="w-3.5 h-3.5 text-primary" />
-                    Release Metadata
+                    {t("mobile.releases.releaseMetadataTitle")}
                   </h3>
                   <div className="bg-zinc-950/50 rounded-xl border border-zinc-800/80 divide-y divide-zinc-800/60 font-mono text-xs">
                     <div className="p-3 flex justify-between">
-                      <span className="text-muted-foreground">Tenant</span>
+                      <span className="text-muted-foreground">{t("mobile.releases.tenantLabel")}</span>
                       <span className="text-white font-bold">{selectedRelease.tenantId.toUpperCase()}</span>
                     </div>
                     <div className="p-3 flex justify-between">
-                      <span className="text-muted-foreground">Version</span>
+                      <span className="text-muted-foreground">{t("mobile.releases.versionLabel")}</span>
                       <span className="text-white">v{selectedRelease.version}</span>
                     </div>
                     <div className="p-3 flex justify-between">
-                      <span className="text-muted-foreground">Build Number</span>
+                      <span className="text-muted-foreground">{t("mobile.releases.buildNumberLabel")}</span>
                       <span className="text-white">#{selectedRelease.buildNumber}</span>
                     </div>
                     <div className="p-3 flex justify-between">
-                      <span className="text-muted-foreground">Environment</span>
-                      <span className="text-white capitalize">{selectedRelease.environment || "Production"}</span>
+                      <span className="text-muted-foreground">{t("mobile.releases.environmentLabel")}</span>
+                      <span className="text-white">{formatEnv(selectedRelease.environment)}</span>
                     </div>
                     <div className="p-3 flex justify-between items-center">
                       <span className="text-muted-foreground flex items-center gap-1">
                         <Calendar className="w-3 h-3 text-muted-foreground" />
-                        Published At
+                        {t("mobile.releases.publishedAtLabel")}
                       </span>
-                      <span className="text-zinc-300">{formatDate(selectedRelease.publishedAt)}</span>
+                      <span className="text-zinc-300">{formatReleaseDate(selectedRelease.publishedAt)}</span>
                     </div>
                     <div className="p-3 flex justify-between items-center gap-3">
                       <span className="text-muted-foreground flex items-center gap-1 shrink-0">
                         <User className="w-3 h-3 text-muted-foreground" />
-                        Published By
+                        {t("mobile.releases.publishedByTitle")}
                       </span>
                       <div className="text-right max-w-[220px]">
-                        <div className="text-zinc-200 font-medium truncate" title={selectedRelease.publishedByName || selectedRelease.publishedBy || "Admin"}>
-                          {selectedRelease.publishedByName || selectedRelease.publishedBy || "Admin"}
+                        <div className="text-zinc-200 font-medium truncate" title={selectedRelease.publishedByName || selectedRelease.publishedBy || t("mobile.shared.adminFallback")}>
+                          {selectedRelease.publishedByName || selectedRelease.publishedBy || t("mobile.shared.adminFallback")}
                         </div>
                         {selectedRelease.publishedByEmail && selectedRelease.publishedByName && selectedRelease.publishedByEmail.toLowerCase() !== selectedRelease.publishedByName.toLowerCase() && (
                           <div className="text-[11px] text-zinc-400 font-mono truncate" title={selectedRelease.publishedByEmail}>
@@ -742,7 +755,7 @@ export default function MobileReleasesPage() {
                 {selectedRelease.releaseNotes && (
                   <div className="space-y-2">
                     <h3 className="text-xs font-mono uppercase tracking-wider text-muted-foreground font-semibold">
-                      Release Notes
+                      {t("mobile.shared.releaseNotesTitle")}
                     </h3>
                     <div className="p-3 rounded-xl bg-zinc-950/50 border border-zinc-800 text-xs text-zinc-300 leading-relaxed font-sans">
                       {selectedRelease.releaseNotes}
@@ -754,41 +767,42 @@ export default function MobileReleasesPage() {
                 <div className="space-y-3">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-primary" />
-                    Binary Artifact Details
+                    {t("mobile.shared.binaryArtifactDetails")}
                   </h3>
 
                   <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                        <span className="font-semibold text-xs text-emerald-400 font-mono">Signed Production APK</span>
+                        <span className="font-semibold text-xs text-emerald-400 font-mono">{t("mobile.shared.signedProductionApk")}</span>
                       </div>
                       <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
-                        Verified
+                        {t("statuses.verified")}
                       </span>
                     </div>
 
                     <div className="space-y-2 font-mono text-xs">
                       <div className="flex justify-between">
-                        <span className="text-muted-foreground">Filename:</span>
+                        <span className="text-muted-foreground">{t("mobile.shared.filenameLabel")}</span>
                         <span className="text-white font-medium">{selectedRelease.artifactFileName || `${selectedRelease.tenantId.toUpperCase()}-${selectedRelease.version}-${selectedRelease.buildNumber}.apk`}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-muted-foreground">Size:</span>
+                        <span className="text-muted-foreground">{t("mobile.shared.sizeLabel")}</span>
                         <span className="text-white font-bold">{formatFileSize(selectedRelease.artifactSize)}</span>
                       </div>
                       {selectedRelease.artifactSize && (
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">Bytes:</span>
-                          <span className="text-zinc-400 tabular-nums">{selectedRelease.artifactSize.toLocaleString()} bytes</span>
+                          <span className="text-muted-foreground">{t("mobile.shared.bytesLabel")}</span>
+                          <span className="text-zinc-400 tabular-nums">
+                            {formatNumber(selectedRelease.artifactSize)} {t("common.bytes")}
+                          </span>
                         </div>
                       )}
 
-                      {/* SHA-256 Box */}
                       {selectedRelease.sha256 && (
                         <div className="pt-2 space-y-1.5">
                           <div className="flex items-center justify-between text-muted-foreground">
-                            <span>SHA-256 Checksum:</span>
+                            <span>{t("mobile.shared.sha256ChecksumLabel")}</span>
                             <button
                               type="button"
                               onClick={() => handleCopySha256(selectedRelease.sha256!)}
@@ -797,12 +811,12 @@ export default function MobileReleasesPage() {
                               {copiedSha ? (
                                 <>
                                   <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                  <span className="text-emerald-400">Copied!</span>
+                                  <span className="text-emerald-400">{t("common.copied")}</span>
                                 </>
                               ) : (
                                 <>
                                   <Copy className="w-3.5 h-3.5" />
-                                  <span>Copy SHA-256</span>
+                                  <span>{t("mobile.shared.copySha256")}</span>
                                 </>
                               )}
                             </button>
@@ -813,34 +827,33 @@ export default function MobileReleasesPage() {
                         </div>
                       )}
 
-                      {/* Download Button */}
-                      <div className="pt-2">
+                      <div className="pt-2 space-y-2">
                         <button
                           type="button"
-                          onClick={() => handleDownload(selectedRelease)}
+                          onClick={() => void handleDownload(selectedRelease)}
                           disabled={downloadingId === selectedRelease.id}
                           className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.96] text-white font-medium rounded-lg transition-[transform,background-color] cursor-pointer flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 select-none text-sm font-mono"
                         >
                           {downloadingId === selectedRelease.id ? (
                             <>
                               <Loader2 className="w-4 h-4 animate-spin" />
-                              <span>Preparing Secure Download...</span>
+                              <span>{t("mobile.shared.preparingDownload")}</span>
                             </>
                           ) : (
                             <>
                               <Download className="w-4 h-4" />
-                              <span>Download APK Binary</span>
+                              <span>{t("mobile.shared.downloadApkBinary")}</span>
                             </>
                           )}
                         </button>
 
                         <button
                           type="button"
-                          onClick={() => handleOpenSendModal(selectedRelease)}
+                          onClick={() => void handleOpenSendModal(selectedRelease)}
                           className="w-full py-2.5 px-4 bg-corp-blue-600 hover:bg-corp-blue-500 active:scale-[0.96] text-white font-medium rounded-lg transition-[transform,background-color] cursor-pointer flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(20,70,160,0.3)] select-none text-sm font-mono"
                         >
                           <Send className="w-4 h-4" />
-                          <span>Send Mobile App to Tenant User</span>
+                          <span>{t("mobile.releases.sendToTenantUserBtn")}</span>
                         </button>
                       </div>
                     </div>
@@ -855,13 +868,14 @@ export default function MobileReleasesPage() {
                   onClick={() => setIsDrawerOpen(false)}
                   className="px-4 py-2 text-xs font-mono font-medium rounded-md bg-secondary text-secondary-foreground hover:bg-secondary/80 active:scale-[0.96] transition-[transform,background-color] cursor-pointer select-none"
                 >
-                  CLOSE DETAILS
+                  {t("mobile.shared.closeDetailsUpper")}
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
+
       {/* Send Mobile App Dialog */}
       {sendModalOpen && sendTargetRelease && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
@@ -872,50 +886,54 @@ export default function MobileReleasesPage() {
                   <Send className="w-5 h-5 text-corp-blue-400" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white font-mono">Send Mobile App</h3>
+                  <h3 className="text-base font-bold text-white font-mono">{t("mobile.releases.sendModalTitle")}</h3>
                   <p className="text-xs text-muted-foreground font-mono">
-                    Dispatch installation invitation email
+                    {t("mobile.releases.sendModalSubtitle")}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSendModalOpen(false)}
+                aria-label={t("common.close")}
                 className="p-1.5 rounded-lg text-muted-foreground hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer select-none"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Application & Release Summary */}
             <div className="p-3.5 rounded-lg bg-zinc-950/70 border border-zinc-800/80 font-mono text-xs space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Application:</span>
-                <span className="text-white font-bold">{sendTargetRelease.tenantId.toUpperCase()} Mobile App</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Version:</span>
-                <span className="text-emerald-400 font-semibold tabular-nums">
-                  v{sendTargetRelease.version} (Build #{sendTargetRelease.buildNumber})
+                <span className="text-muted-foreground">{t("mobile.releases.applicationLabel")}</span>
+                <span className="text-white font-bold">
+                  {t("mobile.releases.mobileAppSuffix", { tenant: sendTargetRelease.tenantId.toUpperCase() })}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Portal Link:</span>
+                <span className="text-muted-foreground">{t("mobile.shared.versionColon")}</span>
+                <span className="text-emerald-400 font-semibold tabular-nums">
+                  {t("mobile.releases.versionWithBuild", {
+                    version: sendTargetRelease.version,
+                    buildNumber: sendTargetRelease.buildNumber,
+                  })}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{t("mobile.releases.portalLinkLabel")}</span>
                 <span className="text-corp-blue-400 truncate max-w-[200px]">
                   https://{sendTargetRelease.tenantId.toLowerCase()}.acya.site/mobile-app
                 </span>
               </div>
             </div>
 
-            {/* User Selection */}
             <div className="space-y-2">
               <label className="text-xs font-mono font-medium text-zinc-300 block">
-                Recipient Tenant User:
+                {t("mobile.releases.recipientUserLabel")}
               </label>
               {loadingUsers ? (
                 <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center gap-2 text-xs font-mono text-muted-foreground">
                   <Loader2 className="w-4 h-4 animate-spin text-corp-blue-400" />
-                  <span>Loading tenant users...</span>
+                  <span>{t("mobile.releases.loadingTenantUsers")}</span>
                 </div>
               ) : userLoadError ? (
                 <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs font-mono">
@@ -923,7 +941,7 @@ export default function MobileReleasesPage() {
                 </div>
               ) : tenantUsers.length === 0 ? (
                 <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs font-mono text-muted-foreground">
-                  No active users found for tenant {sendTargetRelease.tenantId.toUpperCase()}.
+                  {t("mobile.releases.noActiveUsersFound", { tenant: sendTargetRelease.tenantId.toUpperCase() })}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -940,8 +958,8 @@ export default function MobileReleasesPage() {
                         u.login?.trim();
                       const userEmail = u.email?.trim();
                       const optionLabel = userDisplayName
-                        ? `${userDisplayName} (${userEmail || "No email defined"})`
-                        : (userEmail || `User #${u.id}`);
+                        ? `${userDisplayName} (${userEmail || t("mobile.releases.noEmailDefined")})`
+                        : userEmail || t("mobile.releases.userFallback", { id: u.id });
                       return (
                         <option key={u.id} value={u.id}>
                           {optionLabel}
@@ -950,7 +968,6 @@ export default function MobileReleasesPage() {
                     })}
                   </select>
 
-                  {/* Selected User Details */}
                   {(() => {
                     const sel = tenantUsers.find((u) => u.id === selectedUserId);
                     if (!sel) return null;
@@ -959,16 +976,16 @@ export default function MobileReleasesPage() {
                       sel.fullName?.trim() ||
                       sel.userName?.trim() ||
                       sel.login?.trim() ||
-                      "Name unavailable";
+                      t("mobile.releases.nameUnavailable");
                     return (
                       <div className="p-3 rounded-lg bg-zinc-950/50 border border-zinc-800/60 font-mono text-xs space-y-1">
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">Name:</span>
+                          <span className="text-muted-foreground">{t("mobile.releases.nameLabel")}</span>
                           <span className="text-white font-medium">{displayName}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">Email:</span>
-                          <span className="text-corp-blue-400 font-medium">{sel.email || "No email defined"}</span>
+                          <span className="text-muted-foreground">{t("mobile.releases.emailLabel")}</span>
+                          <span className="text-corp-blue-400 font-medium">{sel.email || t("mobile.releases.noEmailDefined")}</span>
                         </div>
                       </div>
                     );
@@ -977,7 +994,6 @@ export default function MobileReleasesPage() {
               )}
             </div>
 
-            {/* Modal Actions */}
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-zinc-800">
               <button
                 type="button"
@@ -985,23 +1001,23 @@ export default function MobileReleasesPage() {
                 disabled={sendingEmail}
                 className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 active:scale-[0.96] text-white rounded-lg text-xs font-mono font-medium transition-[transform,background-color] cursor-pointer disabled:opacity-50"
               >
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
-                onClick={handleSendInvitation}
+                onClick={() => void handleSendInvitation()}
                 disabled={sendingEmail || loadingUsers || !selectedUserId || tenantUsers.length === 0}
                 className="px-4 py-2 bg-corp-blue-600 hover:bg-corp-blue-500 active:scale-[0.96] text-white rounded-lg text-xs font-mono font-medium transition-[transform,background-color] cursor-pointer flex items-center gap-2 disabled:opacity-50 shadow-md shadow-corp-blue-600/20"
               >
                 {sendingEmail ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Sending invitation...</span>
+                    <span>{t("mobile.releases.sendingInvitation")}</span>
                   </>
                 ) : (
                   <>
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send Mobile App</span>
+                    <span>{t("mobile.releases.sendMobileApp")}</span>
                   </>
                 )}
               </button>

@@ -294,9 +294,16 @@ export async function fetchActiveTenants(adminToken: string): Promise<MobileTena
   const data = await res.json();
   if (!Array.isArray(data)) return [];
 
-  return data
-    .filter((ent: any) => ent.slug)
-    .map((ent: any) => ({
+  interface RawEnterprise {
+    id: number;
+    slug?: string;
+    name?: string;
+    isActive?: boolean;
+  }
+
+  return (data as RawEnterprise[])
+    .filter((ent): ent is RawEnterprise & { slug: string } => Boolean(ent.slug))
+    .map((ent) => ({
       id: ent.id,
       slug: ent.slug.trim().toLowerCase(),
       name: ent.name || ent.slug,
@@ -358,8 +365,8 @@ export async function createMobileBuild(
       const errorText = await res?.text().catch(() => "");
       if (errorText) errorMessage = errorText;
     }
-    const err = new Error(errorMessage);
-    (err as any).statusCode = res?.status || 500;
+    const err = new Error(errorMessage) as Error & { statusCode?: number };
+    err.statusCode = res?.status || 500;
     throw err;
   }
 
@@ -410,8 +417,8 @@ export async function publishMobileBuild(
       const errorText = await res?.text().catch(() => "");
       if (errorText) errorMessage = errorText;
     }
-    const err = new Error(errorMessage);
-    (err as any).statusCode = res?.status || 500;
+    const err = new Error(errorMessage) as Error & { statusCode?: number };
+    err.statusCode = res?.status || 500;
     throw err;
   }
 
