@@ -120,6 +120,12 @@ namespace ms.webapp.api.acya.api.Services
             if (document == null || document.IsDeleted)
                 throw new ArgumentException("Invalid or deleted document.");
 
+            // Prevent double-payment on an already-invoiced Delivery Note (BL)
+            EnsureNotInvoicedDeliveryNote(document);
+
+            // Prevent customer misattribution (e.g. multi-customer grouped invoice paid under wrong customer)
+            EnsureCustomerMatchesDocument(createDto.CustomerId, document);
+
             // Validate Document total
             var totalPaid = Math.Round(await _paymentRepository.GetTotalByDocumentIdAsync(createDto.DocumentId), 3, MidpointRounding.AwayFromZero);
             decimal rsValue = (document.WithHoldingTax && document.HoldingTaxes != null) ? Math.Round((decimal)document.HoldingTaxes.TaxValue, 3, MidpointRounding.AwayFromZero) : 0;
@@ -335,23 +341,40 @@ namespace ms.webapp.api.acya.api.Services
 
             int? oldDocumentId = payment.DocumentId;
             int? newDocumentId = updateDto.DocumentId;
+            bool isBounced = IsBouncedPayment(payment);
 
-            // Validate amount against target document if specified
+            // A bounced payment cannot silently become valid via a payment method switch
+            if (isBounced
+                && !string.IsNullOrWhiteSpace(updateDto.PaymentMethod)
+                && !string.Equals(updateDto.PaymentMethod, payment.PaymentMethod, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "Un règlement rejeté (impayé) ne peut pas changer de mode de règlement ni être revalidé via une mise à jour.");
+            }
+
+            // Validate amount against target document if specified (load HoldingTaxes & relationships)
+            Document? validatedTargetDoc = null;
             if (newDocumentId.HasValue && newDocumentId.Value > 0)
             {
-                var targetDoc = await _documentRepository.Get(newDocumentId.Value);
-                if (targetDoc == null || targetDoc.IsDeleted)
+                validatedTargetDoc = await _documentRepository.GetWithRelationshipsAsync(newDocumentId.Value);
+                if (validatedTargetDoc == null || validatedTargetDoc.IsDeleted)
                     throw new ArgumentException("Selected target document not found.");
 
+                EnsureNotInvoicedDeliveryNote(validatedTargetDoc);
+                EnsureCustomerMatchesDocument(payment.CustomerId, validatedTargetDoc);
+
                 var totalPaidOnTarget = Math.Round(await _paymentRepository.GetTotalByDocumentIdAsync(newDocumentId.Value), 3, MidpointRounding.AwayFromZero);
-                if (oldDocumentId == newDocumentId)
+                // Only subtract the current payment's previous amount if it was actually counted in GetTotalByDocumentIdAsync (i.e. NOT BOUNCED)
+                if (oldDocumentId == newDocumentId && !isBounced)
                 {
                     totalPaidOnTarget -= Math.Round(payment.Amount ?? 0, 3, MidpointRounding.AwayFromZero);
                 }
 
-                var rsValue = (targetDoc.WithHoldingTax && targetDoc.HoldingTaxes != null) ? Math.Round((decimal)targetDoc.HoldingTaxes.TaxValue, 3, MidpointRounding.AwayFromZero) : 0;
-                var totalCreditNotes = (decimal)targetDoc.TotalCreditNotes;
-                var remainingBalance = Math.Round((decimal)targetDoc.TotalCostNetTTCDoc - rsValue - totalPaidOnTarget - totalCreditNotes, 3, MidpointRounding.AwayFromZero);
+                var rsValue = (validatedTargetDoc.WithHoldingTax && validatedTargetDoc.HoldingTaxes != null)
+                    ? Math.Round((decimal)validatedTargetDoc.HoldingTaxes.TaxValue, 3, MidpointRounding.AwayFromZero)
+                    : 0;
+                var totalCreditNotes = (decimal)validatedTargetDoc.TotalCreditNotes;
+                var remainingBalance = Math.Round((decimal)validatedTargetDoc.TotalCostNetTTCDoc - rsValue - totalPaidOnTarget - totalCreditNotes, 3, MidpointRounding.AwayFromZero);
                 var updateAmount = Math.Round(updateDto.Amount ?? 0, 3, MidpointRounding.AwayFromZero);
 
                 if (updateAmount > remainingBalance + 0.005m)
@@ -365,7 +388,7 @@ namespace ms.webapp.api.acya.api.Services
                     payment.DocumentId = newDocumentId;
                     payment.PaymentDate = updateDto.PaymentDate;
                     payment.Amount = updateDto.Amount;
-                    payment.PaymentMethod = updateDto.PaymentMethod;
+                    payment.PaymentMethod = isBounced ? payment.PaymentMethod : updateDto.PaymentMethod;
                     payment.Reference = updateDto.Reference;
                     payment.Notes = updateDto.Notes;
                     
@@ -385,8 +408,14 @@ namespace ms.webapp.api.acya.api.Services
                             payment.PaymentInstrument.DueDate = updateDto.InstrumentDetails.DueDate;
                             payment.PaymentInstrument.ExpirationDate = updateDto.InstrumentDetails.ExpirationDate;
                             payment.PaymentInstrument.UpdatedAt = DateTime.UtcNow;
+                            if (isBounced)
+                            {
+                                // Explicitly enforce immutable BOUNCED state during metadata edits
+                                payment.PaymentInstrument.BankSettlementStatus = "BOUNCED";
+                                payment.PaymentInstrument.IsPaidAtBank = false;
+                            }
                         }
-                        else if (updateDto.PaymentMethod == "TRAITE" || updateDto.PaymentMethod == "CHEQUE")
+                        else if (!isBounced && (updateDto.PaymentMethod == "TRAITE" || updateDto.PaymentMethod == "CHEQUE"))
                         {
                             payment.PaymentInstrument = new PaymentInstrument
                             {
@@ -407,15 +436,15 @@ namespace ms.webapp.api.acya.api.Services
 
                     var updatedPayment = await _paymentRepository.Update(payment);
                     
-                    Document? targetDocument = null;
-                    if (newDocumentId.HasValue && newDocumentId.Value > 0)
-                        targetDocument = await _documentRepository.Get(newDocumentId.Value);
+                    Document? targetDocument = validatedTargetDoc;
+                    if (targetDocument == null && newDocumentId.HasValue && newDocumentId.Value > 0)
+                        targetDocument = await _documentRepository.GetWithRelationshipsAsync(newDocumentId.Value);
                         
                     bool isSupplier = IsSupplierDocument(targetDocument?.Type) ||
                                       (targetDocument == null && payment.Customer?.Type == CounterPartType.Supplier);
-                    bool isCash = updateDto.PaymentMethod?.ToUpper() == "CASH" || updateDto.PaymentMethod?.ToUpper() == "ESPECE";
+                    bool isCash = !isBounced && (updateDto.PaymentMethod?.ToUpper() == "CASH" || updateDto.PaymentMethod?.ToUpper() == "ESPECE");
 
-                    // Sync Caisse Movement for CASH/ESPECE
+                    // Sync Caisse Movement for CASH/ESPECE (never create caisse entries for BOUNCED payments)
                     var caisseMovement = await _context.CaisseMovements.FirstOrDefaultAsync(m => m.PaymentId == payment.Id && !m.IsDeleted);
                     if (isCash)
                     {
@@ -470,16 +499,19 @@ namespace ms.webapp.api.acya.api.Services
                         _context.CaisseMovements.Update(caisseMovement);
                     }
 
-                    // Sync Ledger Entry
-                    await _accountService.DeleteLedgerEntryAsync(payment.Id, "Payment");
-                    await _accountService.AddLedgerEntryAsync(
-                        payment.CustomerId, 
-                        "Payment", 
-                        updateDto.Amount ?? 0, 
-                        payment.Id, 
-                        $"Paiement ({payment.PaymentMethod}) - document {(targetDocument?.DocNumber ?? "Général")}",
-                        isSupplier,
-                        payment.PaymentDate);
+                    // Sync Ledger Entry only for non-bounced payments so balanced Payment + PAYMENT_REJECTED pairs remain intact
+                    if (!isBounced)
+                    {
+                        await _accountService.DeleteLedgerEntryAsync(payment.Id, "Payment");
+                        await _accountService.AddLedgerEntryAsync(
+                            payment.CustomerId, 
+                            "Payment", 
+                            updateDto.Amount ?? 0, 
+                            payment.Id, 
+                            $"Paiement ({payment.PaymentMethod}) - document {(targetDocument?.DocNumber ?? "Général")}",
+                            isSupplier,
+                            payment.PaymentDate);
+                    }
 
                     // Sync billing status for old document if changed
                     if (oldDocumentId.HasValue && oldDocumentId != newDocumentId)
@@ -506,6 +538,50 @@ namespace ms.webapp.api.acya.api.Services
                     await transaction.RollbackAsync();
                     throw;
                 }
+            }
+        }
+
+        private static bool IsBouncedPayment(Payment payment)
+        {
+            return payment.PaymentInstrument != null
+                && string.Equals(payment.PaymentInstrument.BankSettlementStatus, "BOUNCED", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void EnsureNotInvoicedDeliveryNote(Document document)
+        {
+            if (document.Type != DocumentTypes.customerDeliveryNote)
+            {
+                return;
+            }
+
+            var linkedInvoice = document.ParentDocuments?
+                .Select(p => p.ParentDocument)
+                .FirstOrDefault(p => p != null && p.Type == DocumentTypes.customerInvoice && !p.IsDeleted)
+                ?? document.ChildDocuments?
+                .Select(c => c.ChildDocument)
+                .FirstOrDefault(c => c != null && c.Type == DocumentTypes.customerInvoice && !c.IsDeleted);
+
+            if (document.IsInvoiced || linkedInvoice != null)
+            {
+                var invoiceRef = !string.IsNullOrWhiteSpace(linkedInvoice?.DocNumber)
+                    ? $" ({linkedInvoice!.DocNumber})"
+                    : string.Empty;
+                throw new InvalidOperationException(
+                    $"Ce Bon de Livraison est déjà facturé{invoiceRef}. Veuillez enregistrer le règlement sur la facture associée.");
+            }
+        }
+
+        private static void EnsureCustomerMatchesDocument(int customerId, Document document)
+        {
+            if (document.CounterPartId.HasValue
+                && document.CounterPartId.Value > 0
+                && customerId != document.CounterPartId.Value)
+            {
+                var docRef = !string.IsNullOrWhiteSpace(document.DocNumber)
+                    ? $" ({document.DocNumber})"
+                    : string.Empty;
+                throw new ArgumentException(
+                    $"Le tiers sélectionné ne correspond pas au tiers du document{docRef}.");
             }
         }
 
@@ -760,12 +836,13 @@ namespace ms.webapp.api.acya.api.Services
 
             var currentBalance = await _accountService.GetCurrentBalanceAsync(customerId);
 
-            // Fetch unpaid customer invoices or delivery notes
+            // Fetch unpaid customer invoices or uninvoiced delivery notes (avoid double-counting invoiced BLs)
             var unpaidDocs = await _context.Documents
                 .Include(d => d.Payments)
+                    .ThenInclude(p => p.PaymentInstrument)
                 .Include(d => d.HoldingTaxes)
                 .Where(d => d.CounterPartId == customerId && !d.IsDeleted &&
-                            (d.Type == DocumentTypes.customerInvoice || d.Type == DocumentTypes.customerDeliveryNote) &&
+                            (d.Type == DocumentTypes.customerInvoice || (d.Type == DocumentTypes.customerDeliveryNote && !d.IsInvoiced)) &&
                             d.BillingStatus != (BillingStatus)2) // 2 means fully paid
                 .OrderBy(d => d.CreationDate)
                 .ToListAsync();
@@ -775,7 +852,9 @@ namespace ms.webapp.api.acya.api.Services
 
             foreach (var doc in unpaidDocs)
             {
-                var totalPaid = Math.Round((decimal)(doc.Payments?.Where(p => p.IsDeleted != true).Sum(p => p.Amount) ?? 0), 3, MidpointRounding.AwayFromZero);
+                var totalPaid = Math.Round((decimal)(doc.Payments?
+                    .Where(p => p.IsDeleted != true && (p.PaymentInstrument == null || !string.Equals(p.PaymentInstrument.BankSettlementStatus, "BOUNCED", StringComparison.OrdinalIgnoreCase)))
+                    .Sum(p => p.Amount) ?? 0), 3, MidpointRounding.AwayFromZero);
                 var rsValue = (doc.WithHoldingTax && doc.HoldingTaxes != null) ? Math.Round((decimal)doc.HoldingTaxes.TaxValue, 3, MidpointRounding.AwayFromZero) : 0;
                 var totalCreditNotes = Math.Round((decimal)doc.TotalCreditNotes, 3, MidpointRounding.AwayFromZero);
                 
@@ -815,6 +894,18 @@ namespace ms.webapp.api.acya.api.Services
             var customer = await _customerRepository.Get(createDto.CustomerId);
             if (customer == null || customer.IsDeleted == true)
                 throw new ArgumentException("Invalid or deleted customer.");
+
+            // When targeting a specific document, enforce invoiced-BL guard and customer attribution match.
+            // Unallocated recouvrements (DocumentId == null) remain fully allowed.
+            if (createDto.DocumentId.HasValue && createDto.DocumentId.Value > 0)
+            {
+                var targetDoc = await _documentRepository.GetWithRelationshipsAsync(createDto.DocumentId.Value);
+                if (targetDoc == null || targetDoc.IsDeleted)
+                    throw new ArgumentException("Invalid or deleted document.");
+
+                EnsureNotInvoicedDeliveryNote(targetDoc);
+                EnsureCustomerMatchesDocument(createDto.CustomerId, targetDoc);
+            }
 
             var user = await _appUserRepository.Get(createdById);
             string createdByName = user != null ? user.Login! : "Unknown";
@@ -898,24 +989,10 @@ namespace ms.webapp.api.acya.api.Services
                         false,
                         createdPayment.PaymentDate);
 
-                    // If a specific document was selected, update its billing status
+                    // If a specific document was selected, recalculate its billing status accurately
                     if (createDto.DocumentId.HasValue)
                     {
-                        var document = await _documentRepository.GetWithRelationshipsAsync(createDto.DocumentId.Value);
-                        if (document != null && !document.IsDeleted)
-                        {
-                            var totalPaid = Math.Round(await _paymentRepository.GetTotalByDocumentIdAsync(createDto.DocumentId.Value), 3, MidpointRounding.AwayFromZero);
-                            decimal rsValue = (document.WithHoldingTax && document.HoldingTaxes != null) ? Math.Round((decimal)document.HoldingTaxes.TaxValue, 3, MidpointRounding.AwayFromZero) : 0;
-                            var totalCreditNotes = (decimal)document.TotalCreditNotes;
-                            var remainingBalance = Math.Round((decimal)document.TotalCostNetTTCDoc - rsValue - totalPaid - totalCreditNotes, 3, MidpointRounding.AwayFromZero);
-
-                            if (totalPaid >= remainingBalance) {
-                                document.BillingStatus = (BillingStatus)2; 
-                            } else {
-                                document.BillingStatus = (BillingStatus)3; 
-                            }
-                            await _documentRepository.Update(document);
-                        }
+                        await RecalculateDocumentBillingStatusAsync(createDto.DocumentId.Value);
                     }
 
                     await transaction.CommitAsync();
@@ -1389,6 +1466,7 @@ namespace ms.webapp.api.acya.api.Services
             var payment = await _context.Payments
                 .Include(p => p.Customer)
                 .Include(p => p.Document)
+                    .ThenInclude(d => d!.HoldingTaxes)
                 .Include(p => p.PaymentInstrument)
                 .FirstOrDefaultAsync(p => p.Id == paymentId && !p.IsDeleted);
 

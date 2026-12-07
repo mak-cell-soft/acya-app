@@ -68,6 +68,7 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
     public double total_paid { get; set; }
     public double total_credit_notes { get; set; }
     public double remaining_balance { get; set; }
+    public DocumentPaymentSummaryDto? payment_summary { get; set; }
     public string? currency { get; set; }
     public double exchangeRate { get; set; } = 1.0;
     public int? validity_duration { get; set; }
@@ -139,14 +140,18 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
           holdingtax = null;
       }
 
-      // Calculate total_paid, total_credit_notes and remaining_balance
-      total_paid = entity.Payments != null && entity.Payments.Any(p => !p.IsDeleted) 
-          ? (double)Math.Round(entity.Payments.Where(p => !p.IsDeleted).Sum(p => p.Amount ?? 0), 3, MidpointRounding.AwayFromZero) 
+      // Calculate total_paid (excluding deleted payments and BOUNCED instruments), total_credit_notes and remaining_balance
+      var validPayments = entity.Payments?
+          .Where(p => !p.IsDeleted && (p.PaymentInstrument == null || !string.Equals(p.PaymentInstrument.BankSettlementStatus, "BOUNCED", StringComparison.OrdinalIgnoreCase)))
+          .ToList();
+
+      total_paid = validPayments != null && validPayments.Any()
+          ? (double)Math.Round(validPayments.Sum(p => p.Amount ?? 0), 3, MidpointRounding.AwayFromZero)
           : 0;
       
       total_credit_notes = (double)Math.Round((decimal)entity.TotalCreditNotes, 3, MidpointRounding.AwayFromZero);
 
-      remaining_balance = (double)Math.Round((decimal)(total_net_payable ?? total_net_ttc) - (decimal)total_paid - (decimal)total_credit_notes, 3, MidpointRounding.AwayFromZero);
+      remaining_balance = (double)Math.Max(0m, Math.Round((decimal)(total_net_payable ?? total_net_ttc) - (decimal)total_paid - (decimal)total_credit_notes, 3, MidpointRounding.AwayFromZero));
 
       // Populate childdocuments if navigation property is loaded
       if (entity.ChildDocuments != null && entity.ChildDocuments.Any())
@@ -157,7 +162,8 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
                   id = cd.ChildDocument!.Id,
                   docnumber = cd.ChildDocument.DocNumber,
                   creationdate = cd.ChildDocument.CreationDate,
-                  type = cd.ChildDocument.Type
+                  type = cd.ChildDocument.Type,
+                  isdeleted = cd.ChildDocument.IsDeleted
               }).ToList();
       }
 
@@ -170,7 +176,8 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
                   id = pd.ParentDocument!.Id,
                   docnumber = pd.ParentDocument.DocNumber,
                   creationdate = pd.ParentDocument.CreationDate,
-                  type = pd.ParentDocument.Type
+                  type = pd.ParentDocument.Type,
+                  isdeleted = pd.ParentDocument.IsDeleted
               }).ToList();
       }
 

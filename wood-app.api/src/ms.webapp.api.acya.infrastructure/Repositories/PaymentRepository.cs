@@ -291,9 +291,11 @@ namespace ms.webapp.api.acya.infrastructure.Repositories
 
         public async Task<decimal> GetTotalByDocumentIdAsync(int documentId)
         {
-            // Handle null amount summing if needed, though schema says decimal(10,4)
+            // Exclude soft-deleted payments and rejected/bounced payment instruments
             return await context.Payments
-                .Where(p => p.DocumentId == documentId && !p.IsDeleted)
+                .Where(p => p.DocumentId == documentId
+                         && !p.IsDeleted
+                         && (p.PaymentInstrument == null || p.PaymentInstrument.BankSettlementStatus != "BOUNCED"))
                 .SumAsync(p => p.Amount ?? 0);
         }
 

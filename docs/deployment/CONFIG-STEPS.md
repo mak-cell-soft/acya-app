@@ -53,7 +53,7 @@ sudo docker-compose build --no-cache api
 
 Remove only the old API container:
 ```bash
-sudo docker rm -f wood-app-api 2>/dev/null || true
+sudo docker rm -f elance-app-api 2>/dev/null || true
 ```
 
 Create the new API container:
@@ -63,16 +63,16 @@ sudo docker-compose up -d --no-deps api
 
 Verify container status:
 ```bash
-sudo docker ps --filter "name=wood-app-api"
+sudo docker ps --filter "name=elance-app-api"
 ```
 
 ### API Verification & Health Check
 ```bash
 # Verify Docker health
-sudo docker inspect wood-app-api --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
+sudo docker inspect elance-app-api --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
 
 # Check API logs
-sudo docker logs --tail 100 wood-app-api
+sudo docker logs --tail 100 elance-app-api
 
 # Test the API port
 curl -I http://localhost:8080

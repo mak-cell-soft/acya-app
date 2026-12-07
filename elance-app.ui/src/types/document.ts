@@ -145,6 +145,34 @@ export interface Merchandise {
   transporter_name?: string;
 }
 
+export type PaymentStatusType = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+export type PaymentSourceType = 'DIRECT' | 'INVOICE' | 'GROUPED_INVOICE';
+
+export interface LinkedInvoicePayment {
+  id: number;
+  docnumber: string;
+  counterpart_id?: number | null;
+  counterpart_name?: string | null;
+  is_grouped: boolean;
+  linked_bl_count: number;
+  net_payable: number;
+  total_paid: number;
+  total_credit_notes: number;
+  remaining_balance: number;
+  payment_status: PaymentStatusType;
+}
+
+export interface DocumentPaymentSummary {
+  payment_status: PaymentStatusType;
+  payment_source: PaymentSourceType;
+  effective_paid: number;
+  effective_remaining: number;
+  direct_paid: number;
+  bounced_amount: number;
+  payment_count: number;
+  linked_invoice?: LinkedInvoicePayment | null;
+}
+
 /**
  * Represents a full Document payload sent to / received from the backend.
  * Maps to backend Document class.
@@ -166,6 +194,7 @@ export interface Document {
   total_paid?: number;
   total_credit_notes?: number;
   remaining_balance?: number;
+  payment_summary?: DocumentPaymentSummary | null;
   currency?: string;
   exchangeRate?: number;
   taxe?: (AppVariable & { taxvalue: number }) | null;

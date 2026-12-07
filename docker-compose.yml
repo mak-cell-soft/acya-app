@@ -36,7 +36,7 @@ services:
     build:
       context: ./wood-app.api
       dockerfile: Dockerfile
-    container_name: wood-app-api
+    container_name: elance-app-api
     restart: unless-stopped
     logging:
       driver: json-file
@@ -103,7 +103,9 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - wood-app-network
+      wood-app-network:
+        aliases:
+          - wood-app-api
 
   # Main ERP UI (Next.js Frontend)
   elance-app-ui:

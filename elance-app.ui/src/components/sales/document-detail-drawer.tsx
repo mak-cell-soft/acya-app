@@ -15,7 +15,9 @@ import {
   Clock,
   CheckCircle2,
   AlertTriangle,
-  Download
+  Download,
+  CreditCard,
+  Layers
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -24,10 +26,16 @@ import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
 import { generateValiditySentence } from '@/lib/quotation-utils';
 import { documentService } from '@/services/components/document.service';
+import { paymentService } from '@/services/components/payment.service';
 import { DocumentTypes, DocStatus, Document } from '@/types/document';
+import { Payment } from '@/types/payment';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getClientName, getClientAddress, getTvaCode } from '@/components/print/print-utils';
+import {
+  PaymentStatusBadge,
+  resolveDocumentPaymentDisplay
+} from '@/components/sales/payment-status-display';
 
 interface DocumentDetailDrawerProps {
   isOpen: boolean;
@@ -45,25 +53,49 @@ export function DocumentDetailDrawer({
   onPrint
 }: DocumentDetailDrawerProps) {
   const [doc, setDoc] = useState<Document | null>(null);
+  const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    let active = true;
     if (isOpen && documentId) {
       setLoading(true);
+      setPayments([]);
       documentService
         .getById(documentId)
-        .then((data) => {
+        .then(async (data) => {
+          if (!active) return;
           setDoc(data);
+          if (
+            data &&
+            !data.isdeleted &&
+            (data.type === DocumentTypes.customerDeliveryNote ||
+              data.type === DocumentTypes.customerInvoice)
+          ) {
+            const targetPaymentDocId = data.payment_summary?.linked_invoice?.id ?? data.id;
+            try {
+              const docPayments = await paymentService.getByDocumentId(targetPaymentDocId);
+              if (active) {
+                setPayments(docPayments || []);
+              }
+            } catch {
+              if (active) setPayments([]);
+            }
+          }
         })
         .catch((err) => {
           console.error('Failed to fetch document details:', err);
         })
         .finally(() => {
-          setLoading(false);
+          if (active) setLoading(false);
         });
     } else {
       setDoc(null);
+      setPayments([]);
     }
+    return () => {
+      active = false;
+    };
   }, [isOpen, documentId]);
 
   // Helper to format currency
@@ -167,6 +199,12 @@ export function DocumentDetailDrawer({
                   {doc ? getDocTypeInfo(doc.type).label : 'Détails Document'}
                 </span>
                 {doc && getStatusBadge(doc.docstatus)}
+                {doc &&
+                  !doc.isdeleted &&
+                  (doc.type === DocumentTypes.customerDeliveryNote ||
+                    doc.type === DocumentTypes.customerInvoice) && (
+                    <PaymentStatusBadge doc={doc} />
+                  )}
               </div>
               <h2 className="text-2xl tracking-wide text-sand-100">
                 {doc ? doc.docnumber || 'Brouillon' : 'Chargement...'}
@@ -541,10 +579,162 @@ export function DocumentDetailDrawer({
                       {/* Final Net Payable */}
                       <div className="flex justify-between items-center text-corp-blue-950 pt-2">
                         <span className="text-base font-bold">Net à Payer (TTC):</span>
-                        <span className="text-2xl font-bold font-mono text-corp-blue-800">
+                        <span className="text-2xl font-bold font-mono tabular-nums text-corp-blue-800">
                           {formatMoney(doc.total_net_payable || doc.total_net_ttc || 0, doc.currency)}
                         </span>
                       </div>
+
+                      {/* Payment Status Summary for BL & Customer Invoices */}
+                      {!doc.isdeleted &&
+                        (doc.type === DocumentTypes.customerDeliveryNote ||
+                          doc.type === DocumentTypes.customerInvoice) &&
+                        (() => {
+                          const payInfo = resolveDocumentPaymentDisplay(doc);
+                          return (
+                            <div className="mt-4 pt-4 border-t border-sand-200 space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-corp-blue-950">
+                                  <CreditCard className="w-4 h-4 text-corp-blue-600" />
+                                  <span>Situation de Règlement</span>
+                                </div>
+                                <PaymentStatusBadge doc={doc} />
+                              </div>
+
+                              {payInfo.linkedInvoice && (
+                                <div className="flex items-center justify-between text-xs bg-corp-blue-50/60 border border-corp-blue-100 rounded-lg px-3 py-2">
+                                  <span className="text-corp-blue-900 font-medium inline-flex items-center gap-1.5">
+                                    {payInfo.source === 'GROUPED_INVOICE' ? (
+                                      <>
+                                        <Layers className="w-3.5 h-3.5 text-corp-blue-600" />
+                                        Facture groupée ({payInfo.linkedInvoice.linked_bl_count} BL)
+                                      </>
+                                    ) : (
+                                      <>
+                                        <FileText className="w-3.5 h-3.5 text-corp-blue-600" />
+                                        Règlement via facture associée
+                                      </>
+                                    )}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigateToRelated?.(payInfo.linkedInvoice!.id)}
+                                    className="font-mono font-bold text-corp-blue-700 hover:text-corp-blue-900 underline underline-offset-2 cursor-pointer"
+                                  >
+                                    {payInfo.linkedInvoice.docnumber}
+                                  </button>
+                                </div>
+                              )}
+
+                              <div className="space-y-1.5 text-sm">
+                                {payInfo.source === 'GROUPED_INVOICE' && payInfo.linkedInvoice && (
+                                  <div className="flex justify-between text-sand-600">
+                                    <span>Net à payer (Facture groupée):</span>
+                                    <span className="font-mono tabular-nums font-semibold">
+                                      {formatMoney(payInfo.linkedInvoice.net_payable, doc.currency)}
+                                    </span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between text-emerald-700 font-semibold">
+                                  <span>
+                                    {payInfo.source === 'GROUPED_INVOICE'
+                                      ? 'Total Payé (Facture):'
+                                      : 'Total Payé:'}
+                                  </span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatMoney(payInfo.paid, doc.currency)}
+                                  </span>
+                                </div>
+                                {payInfo.creditNotes > 0.001 && (
+                                  <div className="flex justify-between text-amber-700 font-semibold">
+                                    <span>Avoirs appliqués:</span>
+                                    <span className="font-mono tabular-nums">
+                                      -{formatMoney(payInfo.creditNotes, doc.currency)}
+                                    </span>
+                                  </div>
+                                )}
+                                <div
+                                  className={cn(
+                                    'flex justify-between font-bold',
+                                    payInfo.remaining <= 0.005 ? 'text-emerald-700' : 'text-rose-700'
+                                  )}
+                                >
+                                  <span>
+                                    {payInfo.source === 'GROUPED_INVOICE'
+                                      ? 'Reste à payer (Facture):'
+                                      : 'Reste à payer:'}
+                                  </span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatMoney(payInfo.remaining, doc.currency)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {payInfo.bouncedAmount > 0.001 && (
+                                <div className="flex items-center gap-2 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                  <span>
+                                    Montant rejeté / impayé exclu du total payé :{' '}
+                                    <strong className="font-mono tabular-nums">
+                                      {formatMoney(payInfo.bouncedAmount, doc.currency)}
+                                    </strong>
+                                  </span>
+                                </div>
+                              )}
+
+                              {payments.length > 0 && (
+                                <div className="pt-2 border-t border-sand-100 space-y-1.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-sand-400">
+                                    Règlements enregistrés ({payments.length})
+                                  </span>
+                                  <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                                    {payments.map((p) => {
+                                      const isBounced =
+                                        p.instrument?.bankSettlementStatus?.toUpperCase() === 'BOUNCED';
+                                      return (
+                                        <div
+                                          key={p.paymentId || p.id}
+                                          className={cn(
+                                            'flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg border',
+                                            isBounced
+                                              ? 'bg-rose-50/60 border-rose-200 text-rose-800'
+                                              : 'bg-sand-50/70 border-sand-100 text-sand-700'
+                                          )}
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <Badge
+                                              variant="outline"
+                                              className="text-[9px] font-bold uppercase px-1.5 py-0 bg-white border-sand-200 text-sand-700"
+                                            >
+                                              {p.paymentMethod}
+                                            </Badge>
+                                            <span className="text-[11px] text-sand-500 font-mono tabular-nums">
+                                              {p.paymentDate
+                                                ? new Date(p.paymentDate).toLocaleDateString('fr-FR')
+                                                : '—'}
+                                            </span>
+                                            {isBounced && (
+                                              <Badge className="text-[8px] font-bold uppercase px-1.5 py-0 bg-rose-100 text-rose-800 border border-rose-200">
+                                                Rejeté
+                                              </Badge>
+                                            )}
+                                          </div>
+                                          <span
+                                            className={cn(
+                                              'font-mono tabular-nums font-bold',
+                                              isBounced ? 'line-through text-rose-600' : 'text-emerald-700'
+                                            )}
+                                          >
+                                            {formatMoney(p.amount || 0, p.currency || doc.currency)}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                     </div>
                   </div>
                 </div>

@@ -30,7 +30,8 @@ namespace ms.webapp.api.acya.api.Controllers
     private readonly IN8nEmailService? _n8nEmailService;
     private readonly IConfiguration? _configuration;
     private readonly ILogger<DocumentController>? _logger;
-    public DocumentController(DocumentRepository repository, MerchandiseRepository merchandiseRepository, StockRepository stockRepository, WoodAppContext context, IAccountService accountService, IBalanceService balanceService, IApprovalService approvalService, IPdfGenerationService pdfService, IAppNotificationService notificationService, IEmailService emailService, IN8nEmailService? n8nEmailService = null, IConfiguration? configuration = null, ILogger<DocumentController>? logger = null)
+    private readonly IDocumentPaymentSummaryService _paymentSummaryService;
+    public DocumentController(DocumentRepository repository, MerchandiseRepository merchandiseRepository, StockRepository stockRepository, WoodAppContext context, IAccountService accountService, IBalanceService balanceService, IApprovalService approvalService, IPdfGenerationService pdfService, IAppNotificationService notificationService, IEmailService emailService, IN8nEmailService? n8nEmailService = null, IConfiguration? configuration = null, ILogger<DocumentController>? logger = null, IDocumentPaymentSummaryService? paymentSummaryService = null)
     {
       _repository = repository;
       _merchandiseRepository = merchandiseRepository;
@@ -45,6 +46,7 @@ namespace ms.webapp.api.acya.api.Controllers
       _n8nEmailService = n8nEmailService;
       _configuration = configuration;
       _logger = logger;
+      _paymentSummaryService = paymentSummaryService ?? new ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService(context);
     }
 
     [HttpGet("_type")]
@@ -117,8 +119,8 @@ namespace ms.webapp.api.acya.api.Controllers
         // 2. Otherwise use d.DocumentMerchandises (Direct Documents or Orders with status tracking)
         
         var sourceMerchandises = new List<DocumentMerchandise>();
-        if (d.ChildDocuments != null && d.ChildDocuments.Any() && 
-            d.Type != DocumentTypes.supplierOrder && d.Type != DocumentTypes.customerOrder && d.Type != DocumentTypes.customerQuote)
+        bool isInvoiceType = d.Type == DocumentTypes.customerInvoice || d.Type == DocumentTypes.supplierInvoice;
+        if (d.ChildDocuments != null && d.ChildDocuments.Any() && isInvoiceType)
         {
             dto.deliveryNoteDocNumbers = d.ChildDocuments
                 .Where(cd => cd.ChildDocument != null)
@@ -131,7 +133,9 @@ namespace ms.webapp.api.acya.api.Controllers
                 .Select(cd => new DocumentDto {
                     id = cd.ChildDocument!.Id,
                     docnumber = cd.ChildDocument.DocNumber,
-                    creationdate = cd.ChildDocument.CreationDate
+                    creationdate = cd.ChildDocument.CreationDate,
+                    type = cd.ChildDocument.Type,
+                    isdeleted = cd.ChildDocument.IsDeleted
                 }).ToList();
 
             foreach (var rel in d.ChildDocuments.Where(cd => cd.ChildDocument != null))
@@ -144,7 +148,7 @@ namespace ms.webapp.api.acya.api.Controllers
         }
         else
         {
-            // For Orders and basic documents, use the direct lines
+            // For Orders, BLs, and basic documents, use the direct lines
             if (d.DocumentMerchandises != null)
             {
                 sourceMerchandises.AddRange(d.DocumentMerchandises);
@@ -158,7 +162,9 @@ namespace ms.webapp.api.acya.api.Controllers
                     .Select(cd => new DocumentDto {
                         id = cd.ChildDocument!.Id,
                         docnumber = cd.ChildDocument.DocNumber,
-                        creationdate = cd.ChildDocument.CreationDate
+                        creationdate = cd.ChildDocument.CreationDate,
+                        type = cd.ChildDocument.Type,
+                        isdeleted = cd.ChildDocument.IsDeleted
                     }).ToList();
             }
         }
@@ -206,6 +212,8 @@ namespace ms.webapp.api.acya.api.Controllers
         return dto;
       }).ToList();
 
+      await _paymentSummaryService.EnrichDtosAsync(documentDtos);
+
       return Ok(documentDtos);
     }
 
@@ -223,6 +231,7 @@ namespace ms.webapp.api.acya.api.Controllers
           .ToListAsync();
 
       var documentDtos = documents.Select(d => new DocumentDto(d)).ToList();
+      await _paymentSummaryService.EnrichDtosAsync(documentDtos);
       return Ok(documentDtos);
     }
 
@@ -629,6 +638,9 @@ namespace ms.webapp.api.acya.api.Controllers
       // Convert to DTOs using reusable mapper
       var documentDtos = documents.Select(MapDocumentToDto).ToList();
 
+      // Batch-enrich with authoritative payment status (direct + linked invoices, excluding bounced instruments)
+      await _paymentSummaryService.EnrichDtosAsync(documentDtos);
+
       return Ok(documentDtos);
     }
 
@@ -790,6 +802,7 @@ namespace ms.webapp.api.acya.api.Controllers
           .ToListAsync();
 
       var items = pagedDocuments.Select(MapDocumentToDto).ToList();
+      await _paymentSummaryService.EnrichDtosAsync(items);
 
       return Ok(new PagedResult<DocumentDto>
       {
@@ -808,9 +821,9 @@ namespace ms.webapp.api.acya.api.Controllers
       var dto = new DocumentDto(d);
 
       var sourceMerchandises = new List<DocumentMerchandise>();
-      bool isOrderOrQuote = d.Type == DocumentTypes.supplierOrder || d.Type == DocumentTypes.customerOrder || d.Type == DocumentTypes.customerQuote;
+      bool isInvoiceType = d.Type == DocumentTypes.customerInvoice || d.Type == DocumentTypes.supplierInvoice;
 
-      if (d.ChildDocuments != null && d.ChildDocuments.Any())
+      if (d.ChildDocuments != null && d.ChildDocuments.Any() && isInvoiceType)
       {
         dto.deliveryNoteDocNumbers = d.ChildDocuments
             .Where(cd => cd.ChildDocument != null)
@@ -823,24 +836,16 @@ namespace ms.webapp.api.acya.api.Controllers
             {
               id = cd.ChildDocument!.Id,
               docnumber = cd.ChildDocument.DocNumber,
-              creationdate = cd.ChildDocument.CreationDate
+              creationdate = cd.ChildDocument.CreationDate,
+              type = cd.ChildDocument.Type,
+              isdeleted = cd.ChildDocument.IsDeleted
             }).ToList();
 
-        if (isOrderOrQuote)
+        foreach (var rel in d.ChildDocuments.Where(cd => cd.ChildDocument != null))
         {
-          if (d.DocumentMerchandises != null)
+          if (rel.ChildDocument!.DocumentMerchandises != null)
           {
-            sourceMerchandises.AddRange(d.DocumentMerchandises);
-          }
-        }
-        else
-        {
-          foreach (var rel in d.ChildDocuments.Where(cd => cd.ChildDocument != null))
-          {
-            if (rel.ChildDocument!.DocumentMerchandises != null)
-            {
-              sourceMerchandises.AddRange(rel.ChildDocument.DocumentMerchandises);
-            }
+            sourceMerchandises.AddRange(rel.ChildDocument.DocumentMerchandises);
           }
         }
       }
@@ -849,6 +854,20 @@ namespace ms.webapp.api.acya.api.Controllers
         if (d.DocumentMerchandises != null)
         {
           sourceMerchandises.AddRange(d.DocumentMerchandises);
+        }
+
+        if (d.ChildDocuments != null && d.ChildDocuments.Any())
+        {
+          dto.childdocuments = d.ChildDocuments
+              .Where(cd => cd.ChildDocument != null)
+              .Select(cd => new DocumentDto
+              {
+                id = cd.ChildDocument!.Id,
+                docnumber = cd.ChildDocument.DocNumber,
+                creationdate = cd.ChildDocument.CreationDate,
+                type = cd.ChildDocument.Type,
+                isdeleted = cd.ChildDocument.IsDeleted
+              }).ToList();
         }
 
         if (d.Type == DocumentTypes.customerInvoice && d.ParentDocuments != null)
@@ -1489,13 +1508,57 @@ namespace ms.webapp.api.acya.api.Controllers
                          
                      foreach(var rel in relationships)
                      {
-                         var parent = await _context.Documents.FindAsync(rel.ParentDocumentId);
+                         var parent = await _context.Documents
+                             .Include(d => d.HoldingTaxes)
+                             .FirstOrDefaultAsync(d => d.Id == rel.ParentDocumentId);
                          if (parent != null)
                          {
-                             parent.TotalCreditNotes = (double)Math.Round((decimal)parent.TotalCreditNotes - (decimal)doc.TotalCostNetTTCDoc, 3, MidpointRounding.AwayFromZero);
+                             parent.TotalCreditNotes = (double)Math.Max(0m, Math.Round((decimal)parent.TotalCreditNotes - (decimal)doc.TotalCostNetTTCDoc, 3, MidpointRounding.AwayFromZero));
+                             await RecalculateParentBillingStatusAsync(parent);
                              _context.Entry(parent).State = EntityState.Modified;
                          }
                      }
+                }
+
+                // 1b. If soft-deleting a Customer Invoice, reset IsInvoiced on linked BLs (both directions)
+                //     that are not linked to any other active (non-deleted) Customer Invoice.
+                if (doc.Type == DocumentTypes.customerInvoice)
+                {
+                    var linkedBlIds = new HashSet<int>();
+                    if (doc.ChildDocuments != null)
+                    {
+                        foreach (var rel in doc.ChildDocuments.Where(c => c.ChildDocument != null && c.ChildDocument.Type == DocumentTypes.customerDeliveryNote))
+                        {
+                            linkedBlIds.Add(rel.ChildDocumentId);
+                        }
+                    }
+                    if (doc.ParentDocuments != null)
+                    {
+                        foreach (var rel in doc.ParentDocuments.Where(p => p.ParentDocument != null && p.ParentDocument.Type == DocumentTypes.customerDeliveryNote))
+                        {
+                            linkedBlIds.Add(rel.ParentDocumentId);
+                        }
+                    }
+
+                    foreach (var blId in linkedBlIds)
+                    {
+                        bool hasAnotherActiveInvoice = await _context.DocumentDocumentRelationships.AnyAsync(r =>
+                            (r.ParentDocumentId == blId && r.ChildDocumentId != doc.Id && r.ChildDocument != null && r.ChildDocument.Type == DocumentTypes.customerInvoice && !r.ChildDocument.IsDeleted)
+                            || (r.ChildDocumentId == blId && r.ParentDocumentId != doc.Id && r.ParentDocument != null && r.ParentDocument.Type == DocumentTypes.customerInvoice && !r.ParentDocument.IsDeleted));
+
+                        if (!hasAnotherActiveInvoice)
+                        {
+                            var blDoc = await _context.Documents
+                                .Include(d => d.HoldingTaxes)
+                                .FirstOrDefaultAsync(d => d.Id == blId);
+                            if (blDoc != null)
+                            {
+                                blDoc.IsInvoiced = false;
+                                await RecalculateParentBillingStatusAsync(blDoc);
+                                _context.Entry(blDoc).State = EntityState.Modified;
+                            }
+                        }
+                    }
                 }
 
                 // 2. Revert Stock (for all actual receipts/deliveries, returns, and direct invoices)
@@ -1754,7 +1817,11 @@ namespace ms.webapp.api.acya.api.Controllers
         foreach (var childDocument in childDocuments)
         {
           childDocument.IsInvoiced = true;
-          childDocument.BillingStatus = BillingStatus.Billed;
+          // Preserve legacy BillingStatus = Billed on supplier receipts, but do NOT mark customer BLs as Paid on invoicing.
+          if (childDocument.Type != DocumentTypes.customerDeliveryNote)
+          {
+            childDocument.BillingStatus = BillingStatus.Billed;
+          }
           _context.Entry(childDocument).State = EntityState.Modified;
 
           // Clone merchandises to the invoice for printing
@@ -1795,6 +1862,7 @@ namespace ms.webapp.api.acya.api.Controllers
 
         // 4. Transfer payments from children to the new invoice (only if child belongs to same counterpart)
         var paymentsToTransfer = await _context.Payments
+            .Include(p => p.PaymentInstrument)
             .Where(p => p.DocumentId.HasValue && genDto.docChildrenIds!.Contains(p.DocumentId.Value) && !p.IsDeleted)
             .ToListAsync();
 
@@ -1806,7 +1874,12 @@ namespace ms.webapp.api.acya.api.Controllers
                 payment.DocumentId = invoice.Id;
                 _context.Entry(payment).State = EntityState.Modified;
             }
-            totalTransferredAmount += (payment.Amount ?? 0);
+            bool isBounced = payment.PaymentInstrument != null
+                && string.Equals(payment.PaymentInstrument.BankSettlementStatus, "BOUNCED", StringComparison.OrdinalIgnoreCase);
+            if (!isBounced)
+            {
+                totalTransferredAmount += (payment.Amount ?? 0);
+            }
         }
         
         if (totalTransferredAmount > 0)
@@ -1917,6 +1990,8 @@ namespace ms.webapp.api.acya.api.Controllers
                       .ThenInclude(ll => ll.AppVarLength)
           .Include(d => d.ChildDocuments)
               .ThenInclude(cd => cd.ChildDocument)
+          .Include(d => d.ParentDocuments)
+              .ThenInclude(pd => pd.ParentDocument)
           .FirstOrDefaultAsync(d => d.Id == id);
 
       if (d == null)
@@ -1964,14 +2039,17 @@ namespace ms.webapp.api.acya.api.Controllers
           })
           .ToArray();
 
-      // Handle deliveryNoteDocNumbers if exists
-      if (d.ChildDocuments != null && d.ChildDocuments.Any())
+      // Handle deliveryNoteDocNumbers if exists (invoices only)
+      if ((d.Type == DocumentTypes.customerInvoice || d.Type == DocumentTypes.supplierInvoice)
+          && d.ChildDocuments != null && d.ChildDocuments.Any())
       {
         dto.deliveryNoteDocNumbers = d.ChildDocuments
             .Where(cd => cd.ChildDocument != null)
             .Select(cd => cd.ChildDocument!.DocNumber ?? "")
             .ToList();
       }
+
+      await _paymentSummaryService.EnrichDtosAsync(new List<DocumentDto> { dto });
 
       return Ok(dto);
     }
@@ -2511,6 +2589,7 @@ namespace ms.webapp.api.acya.api.Controllers
 
                 // Transfer payments from parent to child
                 var paymentsToTransfer = await _context.Payments
+                    .Include(p => p.PaymentInstrument)
                     .Where(p => p.DocumentId == parentId && !p.IsDeleted)
                     .ToListAsync();
                 
@@ -2519,7 +2598,12 @@ namespace ms.webapp.api.acya.api.Controllers
                 {
                     payment.DocumentId = childId;
                     _context.Entry(payment).State = EntityState.Modified;
-                    totalTransferredAmount += (payment.Amount ?? 0);
+                    bool isBounced = payment.PaymentInstrument != null
+                        && string.Equals(payment.PaymentInstrument.BankSettlementStatus, "BOUNCED", StringComparison.OrdinalIgnoreCase);
+                    if (!isBounced)
+                    {
+                        totalTransferredAmount += (payment.Amount ?? 0);
+                    }
                 }
 
                 if (totalTransferredAmount > 0)
@@ -2602,11 +2686,14 @@ namespace ms.webapp.api.acya.api.Controllers
             
             if (registerResult is OkObjectResult)
             {
-                // 4. Update parent document's TotalCreditNotes
-                var parentDoc = await _context.Documents.FindAsync(parentId);
+                // 4. Update parent document's TotalCreditNotes and recalculate BillingStatus
+                var parentDoc = await _context.Documents
+                    .Include(d => d.HoldingTaxes)
+                    .FirstOrDefaultAsync(d => d.Id == parentId);
                 if (parentDoc != null)
                 {
                     parentDoc.TotalCreditNotes = (double)Math.Round((decimal)parentDoc.TotalCreditNotes + (decimal)dto.total_net_ttc, 3, MidpointRounding.AwayFromZero);
+                    await RecalculateParentBillingStatusAsync(parentDoc);
                     _context.Entry(parentDoc).State = EntityState.Modified;
                     await _context.SaveChangesAsync();
                 }
@@ -2620,6 +2707,28 @@ namespace ms.webapp.api.acya.api.Controllers
         }
 
         return result; 
+    }
+
+    private async Task RecalculateParentBillingStatusAsync(Document doc)
+    {
+        var validPaid = await _context.Payments
+            .Where(p => p.DocumentId == doc.Id
+                     && !p.IsDeleted
+                     && (p.PaymentInstrument == null || p.PaymentInstrument.BankSettlementStatus != "BOUNCED"))
+            .SumAsync(p => p.Amount ?? 0m);
+
+        var netPayable = ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService.ComputeNetPayable(
+            doc.TotalCostNetTTCDoc,
+            doc.WithHoldingTax,
+            doc.HoldingTaxes?.TaxValue,
+            doc.TotalCreditNotes);
+
+        var status = ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService.ComputePaymentStatus(
+            validPaid,
+            netPayable,
+            (decimal)doc.TotalCreditNotes);
+
+        doc.BillingStatus = ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService.ToBillingStatus(status);
     }
     #endregion
 

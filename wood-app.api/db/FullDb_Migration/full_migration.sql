@@ -1931,3 +1931,8 @@ CREATE INDEX IF NOT EXISTS ix_tbl_stock_transfer_status_transferdate
 CREATE INDEX IF NOT EXISTS ix_tbl_stock_transfer_pending_date
     ON tbl_stock_transfer (transferdate DESC)
     WHERE status = 1;
+
+-- From v0.46: Partial index on active payments per document for fast BL & Invoice payment status aggregation
+CREATE INDEX IF NOT EXISTS idx_tbl_payments_documentid_active
+    ON tbl_payments (documentid)
+    WHERE isdeleted = false;

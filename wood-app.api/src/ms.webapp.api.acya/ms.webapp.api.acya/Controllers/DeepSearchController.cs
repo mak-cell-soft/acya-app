@@ -215,7 +215,9 @@ namespace ms.webapp.api.acya.api.Controllers
                 // Query outstanding sales documents
                 var query = _context.Documents
                     .Include(d => d.CounterPart)
+                    .Include(d => d.HoldingTaxes)
                     .Include(d => d.Payments)
+                        .ThenInclude(p => p.PaymentInstrument)
                     .Where(d => d.IsDeleted == false 
                                 && d.BillingStatus != BillingStatus.Billed);
 
@@ -255,8 +257,11 @@ namespace ms.webapp.api.acya.api.Controllers
 
                 var list = documents
                     .Select(d => {
-                        var totalPaid = (double)(d.Payments?.Where(p => !p.IsDeleted).Sum(p => p.Amount ?? 0m) ?? 0m);
-                        var targetTotal = d.TotalCostNetTTCDoc - d.TotalCreditNotes;
+                        var totalPaid = (double)(d.Payments?
+                            .Where(p => !p.IsDeleted && (p.PaymentInstrument == null || !string.Equals(p.PaymentInstrument.BankSettlementStatus, "BOUNCED", StringComparison.OrdinalIgnoreCase)))
+                            .Sum(p => p.Amount ?? 0m) ?? 0m);
+                        var rsValue = (d.WithHoldingTax && d.HoldingTaxes != null) ? d.HoldingTaxes.TaxValue : 0.0;
+                        var targetTotal = d.TotalCostNetTTCDoc - rsValue - d.TotalCreditNotes;
                         var remaining = Math.Max(0.0, targetTotal - totalPaid);
 
                         return new UnpaidDocumentDto

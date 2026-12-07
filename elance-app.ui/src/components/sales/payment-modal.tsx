@@ -213,7 +213,19 @@ export function PaymentModal({ isOpen, onClose, onSuccess, data }: PaymentModalP
           paymentService
             .getByDocumentId(data.documentId)
             .then((payments) => {
-              const totalPaid = (payments || []).reduce((acc: number, curr: any) => acc + (curr.amount || 0), 0);
+              type PaymentWithInstrument = {
+                amount?: number;
+                instrument?: { bankSettlementStatus?: string };
+                paymentInstrument?: { bankSettlementStatus?: string };
+              };
+              const totalPaid = ((payments || []) as PaymentWithInstrument[])
+                .filter((curr) => {
+                  const status =
+                    curr.instrument?.bankSettlementStatus ??
+                    curr.paymentInstrument?.bankSettlementStatus;
+                  return status?.toUpperCase() !== 'BOUNCED';
+                })
+                .reduce((acc: number, curr) => acc + (curr.amount || 0), 0);
               const targetTotal = (data.withholdingtax && data.totalNetPayable)
                 ? data.totalNetPayable
                 : data.totalAmount;
@@ -348,6 +360,9 @@ export function PaymentModal({ isOpen, onClose, onSuccess, data }: PaymentModalP
       queryClient.invalidateQueries({ queryKey: ['treasury'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['payments-deep-search'] });
+      queryClient.invalidateQueries({ queryKey: ['documents'] });
+      queryClient.invalidateQueries({ queryKey: ['unpaid-documents'] });
+      queryClient.invalidateQueries({ queryKey: ['recouvrement'] });
       onSuccess();
       onClose();
     } catch (err: any) {

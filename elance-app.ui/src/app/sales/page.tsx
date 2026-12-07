@@ -53,9 +53,14 @@ import {
   useDeleteDocument
 } from '@/hooks/use-documents';
 import { useAppVariables } from '@/hooks/use-app-variables';
-import { DocumentTypes, DocStatus, BillingStatus, Document } from '@/types/document';
+import { DocumentTypes, DocStatus, Document } from '@/types/document';
 import { DocumentDetailDrawer } from '@/components/sales/document-detail-drawer';
 import { PaymentModal } from '@/components/sales/payment-modal';
+import {
+  PaymentAmountsCell,
+  PaymentStatusBadge,
+  resolveDocumentPaymentDisplay
+} from '@/components/sales/payment-status-display';
 import { WithholdingTaxModal } from '@/components/sales/withholding-tax-modal';
 import { SalesHoldingTaxListPanel } from '@/components/sales/sales-holding-tax-list-panel';
 import { CustomerBatchConversionModal } from '@/components/sales/customer-batch-conversion-modal';
@@ -803,7 +808,7 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                       <th className="px-6 py-4 text-right">Montant TTC</th>
                       <th className="px-4 py-4 text-center">Statut</th>
                       {activeTab === 'bl' && <th className="px-4 py-4 text-center">Facturation</th>}
-                      {activeTab === 'invoice' && <th className="px-4 py-4 text-center">Paiement</th>}
+                      {(activeTab === 'bl' || activeTab === 'invoice') && <th className="px-4 py-4 text-center">Paiement</th>}
                       {activeTab === 'invoice' && <th className="px-4 py-4">Origine BL</th>}
                       <th className="px-6 py-4"></th>
                     </tr>
@@ -811,7 +816,7 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                   <tbody className="divide-y divide-sand-100">
                     {isLoading ? (
                       <tr>
-                        <td colSpan={activeTab === 'invoice' ? 11 : activeTab === 'bl' ? 10 : 9} className="py-24 text-center">
+                        <td colSpan={activeTab === 'invoice' || activeTab === 'bl' ? 11 : 9} className="py-24 text-center">
                           <div className="flex flex-col items-center justify-center space-y-2">
                             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-corp-blue-600"></div>
                             <p className="text-xs text-sand-400 font-bold uppercase tracking-wider">
@@ -825,10 +830,32 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                         // Check if BL is invoiced. 
                         // In single conversion: Invoice is a child of BL (Invoice is in childdocuments).
                         // In batch/consolidated conversion: Invoice is a parent of BL (Invoice is in parentdocuments).
-                        // Checking both ensures 100% accurate invoicing state regardless of the conversion method.
-                        const isBlInvoiced = item.isinvoiced || 
-                          item.parentdocuments?.some((p: any) => p.type === DocumentTypes.customerInvoice || p.parentdocument?.type === DocumentTypes.customerInvoice) ||
-                          item.childdocuments?.some((c: any) => c.type === DocumentTypes.customerInvoice || c.childdocument?.type === DocumentTypes.customerInvoice);
+                        // Ignore soft-deleted linked invoices and check authoritative payment_summary.linked_invoice.
+                        type RelatedDocRef = Document & {
+                          parentdocument?: Document;
+                          childdocument?: Document;
+                        };
+                        const hasActiveParentInvoice = (item.parentdocuments as RelatedDocRef[] | undefined)?.some(
+                          (p) =>
+                            !p.isdeleted &&
+                            (p.type === DocumentTypes.customerInvoice ||
+                              (p.parentdocument?.type === DocumentTypes.customerInvoice && !p.parentdocument?.isdeleted))
+                        );
+                        const hasActiveChildInvoice = (item.childdocuments as RelatedDocRef[] | undefined)?.some(
+                          (c) =>
+                            !c.isdeleted &&
+                            (c.type === DocumentTypes.customerInvoice ||
+                              (c.childdocument?.type === DocumentTypes.customerInvoice && !c.childdocument?.isdeleted))
+                        );
+                        const isBlInvoiced = Boolean(
+                          item.payment_summary?.linked_invoice ||
+                            item.isinvoiced ||
+                            hasActiveParentInvoice ||
+                            hasActiveChildInvoice
+                        );
+                        const paymentDisplay = resolveDocumentPaymentDisplay(item);
+                        const linkedInvoice = paymentDisplay.linkedInvoice;
+                        const isFullyPaid = paymentDisplay.status === 'PAID' || paymentDisplay.remaining <= 0.005;
 
                         const isInvoiceBatched = (item.deliveryNoteDocNumbers && item.deliveryNoteDocNumbers.length > 0) ||
                           item.parentdocuments?.some((p: any) => p.type === DocumentTypes.customerDeliveryNote || p.parentdocument?.type === DocumentTypes.customerDeliveryNote);
@@ -935,23 +962,8 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                                     : 'Confirmé'}
                                 </Badge>
                                 
-                                {activeTab === 'invoice' && (
-                                  <Badge
-                                    className={cn(
-                                      'rounded-full px-2.5 py-0.5 font-bold text-[9px] uppercase tracking-wider mt-1',
-                                      item.billingstatus === BillingStatus.Billed
-                                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                        : item.billingstatus === BillingStatus.PartiallyBilled
-                                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                        : 'bg-orange-50 text-orange-800 border border-orange-200'
-                                    )}
-                                  >
-                                    {item.billingstatus === BillingStatus.Billed
-                                      ? 'Payé'
-                                      : item.billingstatus === BillingStatus.PartiallyBilled
-                                      ? 'Partiellement Payé'
-                                      : 'Non Payé'}
-                                  </Badge>
+                                {(activeTab === 'invoice' || activeTab === 'bl') && !item.isdeleted && (
+                                  <PaymentStatusBadge doc={item} className="mt-1" />
                                 )}
                               </div>
                             </td>
@@ -982,29 +994,9 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                               </td>
                             )}
 
-                            {activeTab === 'invoice' && (
+                            {(activeTab === 'bl' || activeTab === 'invoice') && (
                               <td className="px-4 py-4 text-center" onClick={(e) => e.stopPropagation()}>
-                                <div className="flex flex-col items-center justify-center text-[10px] gap-1 font-sans">
-                                  <div className="flex items-center gap-1">
-                                    <span className="font-bold text-emerald-800 text-[9px] uppercase tracking-wider">Payé:</span>
-                                    <span className="font-mono text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 font-bold">
-                                      {(item.total_paid || 0).toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1">
-                                    <span className="font-bold text-rose-800 text-[9px] uppercase tracking-wider">Reste:</span>
-                                    <span className="font-mono text-rose-700 bg-rose-50 border border-rose-100 rounded px-1.5 py-0.5 font-bold">
-                                      {(() => {
-                                        const paid = item.total_paid ?? 0;
-                                        const targetTotal = (item.withholdingtax && item.total_net_payable != null)
-                                          ? item.total_net_payable
-                                          : (item.total_net_ttc ?? 0);
-                                        const remaining = Math.max(0, targetTotal - paid);
-                                        return remaining.toLocaleString('fr-FR', { minimumFractionDigits: 3 });
-                                      })()} DT
-                                    </span>
-                                  </div>
-                                </div>
+                                <PaymentAmountsCell doc={item} />
                               </td>
                             )}
 
@@ -1273,25 +1265,70 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                                         {(item.type === DocumentTypes.customerDeliveryNote ||
                                           item.type === DocumentTypes.customerInvoice) && (
                                           <>
-                                            <DropdownMenuItem
-                                              onClick={() =>
-                                                setDocForPayment({
-                                                  documentId: item.id,
-                                                  documentNumber: item.docnumber,
-                                                  totalAmount: item.total_net_ttc || 0,
-                                                  remainingAmount: item.remaining_balance,
-                                                  totalCreditNotes: item.total_credit_notes || 0,
-                                                  withholdingtax: item.withholdingtax,
-                                                  holdingtax: item.holdingtax,
-                                                  totalNetPayable: item.total_net_payable,
-                                                  customerId: item.counterpart?.id,
-                                                  customerName: item.counterpart?.name || `${item.counterpart?.firstname || ''} ${item.counterpart?.lastname || ''}`.trim() || 'Client sans nom'
-                                                })
-                                              }
-                                              className="gap-2 font-semibold text-amber-800 cursor-pointer hover:bg-amber-50"
-                                            >
-                                              <CreditCard className="w-4 h-4" /> Règlement
-                                            </DropdownMenuItem>
+                                            {(() => {
+                                              const isBlWithInvoice =
+                                                item.type === DocumentTypes.customerDeliveryNote && isBlInvoiced;
+                                              const canRedirectToInvoice =
+                                                isBlWithInvoice &&
+                                                linkedInvoice != null &&
+                                                linkedInvoice.counterpart_id != null &&
+                                                linkedInvoice.counterpart_id > 0;
+                                              const paymentDisabled =
+                                                isFullyPaid || (isBlWithInvoice && !canRedirectToInvoice);
+                                              const paymentLabel = isFullyPaid
+                                                ? 'Déjà soldé'
+                                                : canRedirectToInvoice
+                                                ? `Régler via ${linkedInvoice!.docnumber}`
+                                                : isBlWithInvoice
+                                                ? 'BL déjà facturé'
+                                                : 'Règlement';
+
+                                              return (
+                                                <DropdownMenuItem
+                                                  disabled={paymentDisabled}
+                                                  onClick={() => {
+                                                    if (paymentDisabled) return;
+                                                    if (canRedirectToInvoice && linkedInvoice) {
+                                                      // Always attribute the payment to the linked Invoice's authoritative counterpart,
+                                                      // never the originating BL's counterpart (critical for multi-customer grouped invoices).
+                                                      setDocForPayment({
+                                                        documentId: linkedInvoice.id,
+                                                        documentNumber: linkedInvoice.docnumber,
+                                                        totalAmount: linkedInvoice.net_payable,
+                                                        remainingAmount: linkedInvoice.remaining_balance,
+                                                        totalCreditNotes: linkedInvoice.total_credit_notes || 0,
+                                                        customerId: linkedInvoice.counterpart_id ?? undefined,
+                                                        customerName: linkedInvoice.counterpart_name || 'Client sans nom'
+                                                      });
+                                                      return;
+                                                    }
+                                                    setDocForPayment({
+                                                      documentId: item.id,
+                                                      documentNumber: item.docnumber,
+                                                      totalAmount: item.total_net_ttc || 0,
+                                                      remainingAmount: paymentDisplay.remaining,
+                                                      totalCreditNotes: item.total_credit_notes || 0,
+                                                      withholdingtax: item.withholdingtax,
+                                                      holdingtax: item.holdingtax,
+                                                      totalNetPayable: item.total_net_payable,
+                                                      customerId: item.counterpart?.id,
+                                                      customerName:
+                                                        item.counterpart?.name ||
+                                                        `${item.counterpart?.firstname || ''} ${item.counterpart?.lastname || ''}`.trim() ||
+                                                        'Client sans nom'
+                                                    });
+                                                  }}
+                                                  className={cn(
+                                                    'gap-2 font-semibold',
+                                                    paymentDisabled
+                                                      ? 'text-sand-400 cursor-not-allowed'
+                                                      : 'text-amber-800 cursor-pointer hover:bg-amber-50'
+                                                  )}
+                                                >
+                                                  <CreditCard className="w-4 h-4" /> {paymentLabel}
+                                                </DropdownMenuItem>
+                                              );
+                                            })()}
                                             {item.counterpart?.id && (
                                               <DropdownMenuItem
                                                 onClick={() => setCustomerIdForRecouvrement(item.counterpart!.id)}
@@ -1331,7 +1368,7 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                           <AnimatePresence>
                             {expandedId === item.id && (
                               <tr>
-                                <td colSpan={activeTab === 'bl' || activeTab === 'invoice' ? 10 : 9} className="p-0">
+                                <td colSpan={activeTab === 'bl' || activeTab === 'invoice' ? 11 : 9} className="p-0">
                                   <motion.div
                                     initial={{ height: 0, opacity: 0 }}
                                     animate={{ height: 'auto', opacity: 1 }}
@@ -1564,7 +1601,7 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                     })
                     ) : (
                       <tr>
-                        <td colSpan={activeTab === 'invoice' ? 11 : activeTab === 'bl' ? 10 : 9} className="py-24 text-center text-sand-400">
+                        <td colSpan={activeTab === 'invoice' || activeTab === 'bl' ? 11 : 9} className="py-24 text-center text-sand-400">
                           Aucun document de vente trouvé pour cette période.
                         </td>
                       </tr>

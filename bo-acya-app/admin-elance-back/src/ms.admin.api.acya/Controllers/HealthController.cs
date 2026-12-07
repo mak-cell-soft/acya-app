@@ -58,8 +58,8 @@ namespace ms.admin.api.acya.Controllers
                 });
                 configuredServices.Add(new ServiceConfigItem 
                 { 
-                    Name = "wood-app-api (Backend API)", 
-                    Url = "http://wood-app-api:80/api/ApiHealth/HealthCheck" 
+                    Name = "elance-app-api (Backend API)", 
+                    Url = "http://elance-app-api:80/api/ApiHealth/HealthCheck" 
                 });
             }
 

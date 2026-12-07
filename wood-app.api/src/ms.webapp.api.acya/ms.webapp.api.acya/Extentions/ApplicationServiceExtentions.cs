@@ -69,6 +69,7 @@ namespace ms.webapp.api.acya.api.Extentions
       services.AddScoped<IAccountService, AccountService>();
       services.AddScoped<IPaymentRepository, PaymentRepository>();
       services.AddScoped<IPaymentService, PaymentService>();
+      services.AddScoped<IDocumentPaymentSummaryService, DocumentPaymentSummaryService>();
       services.AddScoped<IBalanceService, BalanceService>();
       services.AddScoped<IStockMovementService, StockMovementService>();
       services.AddScoped<IBankTransactionService, ms.webapp.api.acya.Services.BankTransactionService>();
