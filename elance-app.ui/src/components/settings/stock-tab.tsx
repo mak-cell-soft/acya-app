@@ -57,6 +57,24 @@ type TriStateFilter = 'all' | 'true' | 'false';
 const SERVICE_LOCK_TOOLTIP =
   'Les articles de type Service doivent rester facturables et autoriser le stock négatif.';
 
+const WOOD_FILTER_LABELS: Record<TriStateFilter, string> = {
+  all: 'Tous types',
+  true: 'Articles bois',
+  false: 'Hors bois',
+};
+
+const INVOICIBLE_FILTER_LABELS: Record<TriStateFilter, string> = {
+  all: 'Facturation : Tous',
+  true: 'Facturable',
+  false: 'Non facturable',
+};
+
+const NEGATIVE_STOCK_FILTER_LABELS: Record<TriStateFilter, string> = {
+  all: 'Stock négatif : Tous',
+  true: 'Autorisé',
+  false: 'Bloqué',
+};
+
 function parseTriState(value: TriStateFilter): boolean | undefined {
   if (value === 'true') return true;
   if (value === 'false') return false;
@@ -113,6 +131,14 @@ export function StockTab() {
   const { data: categories = [] } = useCategories();
   const updateFlagsMutation = useUpdateMerchandiseFlags();
   const bulkUpdateMutation = useBulkUpdateMerchandiseFlags();
+
+  const selectedCategoryLabel = React.useMemo(() => {
+    if (categoryFilter === 'all') {
+      return 'Toutes catégories';
+    }
+    const matched = categories.find((cat) => String(cat.id) === categoryFilter);
+    return matched ? matched.description || matched.reference || 'Catégorie' : 'Toutes catégories';
+  }, [categories, categoryFilter]);
 
   const items = React.useMemo(() => data?.items ?? [], [data?.items]);
   const summary = data?.summary ?? {
@@ -377,7 +403,7 @@ export function StockTab() {
                 aria-label="Filtrer par catégorie"
                 className="h-10 rounded-xl border-corp-blue-100 bg-sand-50/60"
               >
-                <SelectValue placeholder="Catégorie" />
+                <SelectValue placeholder="Catégorie">{selectedCategoryLabel}</SelectValue>
               </SelectTrigger>
               <SelectContent className="rounded-xl">
                 <SelectItem value="all">Toutes catégories</SelectItem>
@@ -402,12 +428,12 @@ export function StockTab() {
                 aria-label="Filtrer par type bois"
                 className="h-10 rounded-xl border-corp-blue-100 bg-sand-50/60"
               >
-                <SelectValue placeholder="Type article" />
+                <SelectValue placeholder="Type article">{WOOD_FILTER_LABELS[woodFilter]}</SelectValue>
               </SelectTrigger>
               <SelectContent className="rounded-xl">
-                <SelectItem value="all">Tous types</SelectItem>
-                <SelectItem value="true">Articles bois</SelectItem>
-                <SelectItem value="false">Hors bois</SelectItem>
+                <SelectItem value="all">{WOOD_FILTER_LABELS.all}</SelectItem>
+                <SelectItem value="true">{WOOD_FILTER_LABELS.true}</SelectItem>
+                <SelectItem value="false">{WOOD_FILTER_LABELS.false}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -424,12 +450,14 @@ export function StockTab() {
                 aria-label="Filtrer par facturabilité"
                 className="h-10 rounded-xl border-corp-blue-100 bg-sand-50/60"
               >
-                <SelectValue placeholder="Facturabilité" />
+                <SelectValue placeholder="Facturabilité">
+                  {INVOICIBLE_FILTER_LABELS[invoicibleFilter]}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent className="rounded-xl">
-                <SelectItem value="all">Facturation : Tous</SelectItem>
-                <SelectItem value="true">Facturable</SelectItem>
-                <SelectItem value="false">Non facturable</SelectItem>
+                <SelectItem value="all">{INVOICIBLE_FILTER_LABELS.all}</SelectItem>
+                <SelectItem value="true">{INVOICIBLE_FILTER_LABELS.true}</SelectItem>
+                <SelectItem value="false">{INVOICIBLE_FILTER_LABELS.false}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -446,12 +474,14 @@ export function StockTab() {
                 aria-label="Filtrer par stock négatif"
                 className="h-10 rounded-xl border-corp-blue-100 bg-sand-50/60"
               >
-                <SelectValue placeholder="Stock négatif" />
+                <SelectValue placeholder="Stock négatif">
+                  {NEGATIVE_STOCK_FILTER_LABELS[negativeStockFilter]}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent className="rounded-xl">
-                <SelectItem value="all">Stock négatif : Tous</SelectItem>
-                <SelectItem value="true">Autorisé</SelectItem>
-                <SelectItem value="false">Bloqué</SelectItem>
+                <SelectItem value="all">{NEGATIVE_STOCK_FILTER_LABELS.all}</SelectItem>
+                <SelectItem value="true">{NEGATIVE_STOCK_FILTER_LABELS.true}</SelectItem>
+                <SelectItem value="false">{NEGATIVE_STOCK_FILTER_LABELS.false}</SelectItem>
               </SelectContent>
             </Select>
           </div>

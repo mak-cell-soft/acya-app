@@ -20,6 +20,8 @@ import { usePermissionGuard } from '@/hooks/use-permission-guard';
 
 const VALID_SETTINGS_TABS = ['enterprise', 'params', 'numbering', 'audit', 'print', 'roles', 'ceiling', 'stock'] as const;
 const ADMIN_ONLY_SETTINGS_TABS = ['ceiling', 'stock'] as const;
+const SETTINGS_TAB_TRIGGER_CLASS =
+  'flex-none shrink-0 rounded-xl px-3.5 xl:px-4 py-2.5 min-h-[40px] text-xs xl:text-sm font-bold gap-2 whitespace-nowrap text-sand-600 hover:text-corp-blue-900 hover:bg-white/70 data-active:bg-corp-blue-600 data-active:text-white data-active:shadow-md data-active:shadow-corp-blue-600/20 data-active:hover:bg-corp-blue-600 data-active:hover:text-white active:scale-[0.96] transition-[background-color,color,box-shadow,transform] duration-200';
 
 function SettingsContent() {
   const router = useRouter();
@@ -108,62 +110,43 @@ function SettingsContent() {
           onValueChange={handleTabChange}
           className="w-full space-y-12"
         >
-          <div className="sticky top-0 z-10 py-4 bg-background/80 backdrop-blur-md">
-            <TabsList className="bg-sand-50/80 p-1.5 rounded-xl border border-corp-blue-100/50 shadow-sm inline-flex flex-wrap max-w-full gap-1 h-auto">
-              <TabsTrigger 
-                value="enterprise" 
-                className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
+          <div className="sticky top-0 z-10 py-3 bg-background/80 backdrop-blur-md">
+            <div className="w-full overflow-x-auto pb-1">
+              <TabsList
+                data-testid="settings-tabs-list"
+                className="bg-sand-50/80 p-1.5 rounded-2xl border border-corp-blue-100/50 shadow-sm inline-flex flex-nowrap items-center gap-1 h-auto min-w-max"
               >
-                <Building2 className="w-5 h-5" /> Entreprise
-              </TabsTrigger>
-              <TabsTrigger 
-                value="params" 
-                className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
-              >
-                <Settings2 className="w-5 h-5" /> Paramètres
-              </TabsTrigger>
-              <TabsTrigger 
-                value="numbering" 
-                className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
-              >
-                <Hash className="w-5 h-5" /> Numérotation
-              </TabsTrigger>
-              <TabsTrigger 
-                value="audit" 
-                className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
-              >
-                <ShieldCheck className="w-5 h-5" /> Audit
-              </TabsTrigger>
-              {/* NOTE: Impression tab — edit print-ar.json labels directly */}
-              <TabsTrigger 
-                value="print" 
-                className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
-              >
-                <Printer className="w-5 h-5" /> Impression
-              </TabsTrigger>
-              <TabsTrigger 
-                value="roles" 
-                className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
-              >
-                <Briefcase className="w-5 h-5" /> Fonctions / Postes
-              </TabsTrigger>
-              {isAdmin && (
-                <TabsTrigger 
-                  value="ceiling" 
-                  className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
-                >
-                  <TrendingUp className="w-5 h-5" /> Plafond Journalier
+                <TabsTrigger value="enterprise" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                  <Building2 className="w-4 h-4" /> Entreprise
                 </TabsTrigger>
-              )}
-              {isAdmin && (
-                <TabsTrigger
-                  value="stock"
-                  className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
-                >
-                  <Package className="w-5 h-5" /> Stock
+                <TabsTrigger value="params" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                  <Settings2 className="w-4 h-4" /> Paramètres
                 </TabsTrigger>
-              )}
-            </TabsList>
+                <TabsTrigger value="numbering" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                  <Hash className="w-4 h-4" /> Numérotation
+                </TabsTrigger>
+                <TabsTrigger value="audit" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                  <ShieldCheck className="w-4 h-4" /> Audit
+                </TabsTrigger>
+                {/* NOTE: Impression tab — edit print-ar.json labels directly */}
+                <TabsTrigger value="print" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                  <Printer className="w-4 h-4" /> Impression
+                </TabsTrigger>
+                <TabsTrigger value="roles" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                  <Briefcase className="w-4 h-4" /> Fonctions / Postes
+                </TabsTrigger>
+                {isAdmin && (
+                  <TabsTrigger value="ceiling" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                    <TrendingUp className="w-4 h-4" /> Plafond Journalier
+                  </TabsTrigger>
+                )}
+                {isAdmin && (
+                  <TabsTrigger value="stock" className={SETTINGS_TAB_TRIGGER_CLASS}>
+                    <Package className="w-4 h-4" /> Stock
+                  </TabsTrigger>
+                )}
+              </TabsList>
+            </div>
           </div>
 
           <div className="relative min-h-[600px]">

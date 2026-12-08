@@ -204,4 +204,62 @@ describe('SettingsPage URL tab synchronization (F-02)', () => {
     expect(screen.queryByTestId('tab-panel-ceiling')).not.toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
   });
+
+  it('renders all eight Admin tabs on a single horizontal row with compact non-wrapping layout and Base UI data-active styling (A-01 / A-02)', async () => {
+    resetNavigation('/settings?tab=stock');
+    render(<SettingsPage />);
+
+    const tabsList = screen.getByTestId('settings-tabs-list');
+    expect(tabsList.className).toContain('flex-nowrap');
+    expect(tabsList.className).not.toContain('flex-wrap');
+    expect(tabsList.parentElement?.className).toContain('overflow-x-auto');
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(8);
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
+      'Entreprise',
+      'Paramètres',
+      'Numérotation',
+      'Audit',
+      'Impression',
+      'Fonctions / Postes',
+      'Plafond Journalier',
+      'Stock',
+    ]);
+
+    for (const tab of tabs) {
+      expect(tab.className).toContain('flex-none');
+      expect(tab.className).toContain('shrink-0');
+      expect(tab.className).toContain('data-active:bg-corp-blue-600');
+      expect(tab.className).toContain('data-active:text-white');
+      expect(tab.className).not.toContain('data-[state=active]');
+    }
+
+    const stockTab = screen.getByRole('tab', { name: /Stock/i });
+    const enterpriseTab = screen.getByRole('tab', { name: /Entreprise/i });
+    await waitFor(() => {
+      expect(stockTab).toHaveAttribute('data-active');
+      expect(stockTab).toHaveAttribute('aria-selected', 'true');
+      expect(enterpriseTab).not.toHaveAttribute('data-active');
+    });
+  });
+
+  it('renders only six non-admin tabs on a single row when user is not Admin or SuperAdmin', () => {
+    mockUseAuthStore.mockReturnValue({ user: { id: 9, role: 'Sales' } });
+    mockHasAnyPermission.mockReturnValue(true);
+
+    resetNavigation('/settings');
+    render(<SettingsPage />);
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(6);
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
+      'Entreprise',
+      'Paramètres',
+      'Numérotation',
+      'Audit',
+      'Impression',
+      'Fonctions / Postes',
+    ]);
+  });
 });

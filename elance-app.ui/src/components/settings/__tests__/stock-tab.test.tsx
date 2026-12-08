@@ -130,6 +130,15 @@ function renderWithQueryClient(ui: React.ReactElement) {
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
+async function selectBaseUiOption(trigger: HTMLElement, optionName: string) {
+  fireEvent.click(trigger);
+  const option = await screen.findByRole('option', { name: optionName });
+  fireEvent.pointerMove(option);
+  fireEvent.mouseMove(option);
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+}
+
 describe('StockTab (Settings -> Stock)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -342,6 +351,140 @@ describe('StockTab (Settings -> Stock)', () => {
           page: 1,
         })
       );
+    });
+  });
+
+  it('displays French default filter labels instead of raw internal "all" values (B-01)', async () => {
+    renderWithQueryClient(<StockTab />);
+
+    await waitFor(() => {
+      expect(screen.getByText('BOIS-SAP-01')).toBeInTheDocument();
+    });
+
+    const categoryTrigger = screen.getByRole('combobox', { name: 'Filtrer par catégorie' });
+    const woodTrigger = screen.getByRole('combobox', { name: 'Filtrer par type bois' });
+    const invoicibleTrigger = screen.getByRole('combobox', { name: 'Filtrer par facturabilité' });
+    const negativeStockTrigger = screen.getByRole('combobox', { name: 'Filtrer par stock négatif' });
+
+    expect(categoryTrigger).toHaveTextContent('Toutes catégories');
+    expect(woodTrigger).toHaveTextContent('Tous types');
+    expect(invoicibleTrigger).toHaveTextContent('Facturation : Tous');
+    expect(negativeStockTrigger).toHaveTextContent('Stock négatif : Tous');
+
+    for (const trigger of [categoryTrigger, woodTrigger, invoicibleTrigger, negativeStockTrigger]) {
+      expect(trigger.textContent?.trim()).not.toBe('all');
+    }
+
+    // Initial API call preserves undefined values for all default "all" filters
+    expect(mockGetPagedSettings).toHaveBeenCalledWith({
+      search: undefined,
+      categoryId: undefined,
+      isWood: undefined,
+      isInvoicible: undefined,
+      allowNegativStock: undefined,
+      page: 1,
+      pageSize: 25,
+    });
+  });
+
+  it('displays French labels for selected category/true/false options while preserving API query parameters (B-01)', async () => {
+    renderWithQueryClient(<StockTab />);
+
+    await waitFor(() => {
+      expect(screen.getByText('BOIS-SAP-01')).toBeInTheDocument();
+    });
+
+    const categoryTrigger = screen.getByRole('combobox', { name: 'Filtrer par catégorie' });
+    const woodTrigger = screen.getByRole('combobox', { name: 'Filtrer par type bois' });
+    const invoicibleTrigger = screen.getByRole('combobox', { name: 'Filtrer par facturabilité' });
+    const negativeStockTrigger = screen.getByRole('combobox', { name: 'Filtrer par stock négatif' });
+
+    // 1. Category -> Ferraille & Acier (id = 2)
+    await selectBaseUiOption(categoryTrigger, 'Ferraille & Acier');
+    await waitFor(() => {
+      expect(categoryTrigger).toHaveTextContent('Ferraille & Acier');
+      expect(categoryTrigger.textContent?.trim()).not.toBe('2');
+    });
+
+    // 2. Wood -> Articles bois (true), then Hors bois (false)
+    await selectBaseUiOption(woodTrigger, 'Articles bois');
+    await waitFor(() => {
+      expect(woodTrigger).toHaveTextContent('Articles bois');
+      expect(woodTrigger.textContent?.trim()).not.toBe('true');
+    });
+
+    await selectBaseUiOption(woodTrigger, 'Hors bois');
+    await waitFor(() => {
+      expect(woodTrigger).toHaveTextContent('Hors bois');
+      expect(woodTrigger.textContent?.trim()).not.toBe('false');
+    });
+
+    // 3. Invoicible -> Non facturable (false), then Facturable (true)
+    await selectBaseUiOption(invoicibleTrigger, 'Non facturable');
+    await waitFor(() => {
+      expect(invoicibleTrigger).toHaveTextContent('Non facturable');
+      expect(invoicibleTrigger.textContent?.trim()).not.toBe('false');
+    });
+
+    // 4. Negative stock -> Autorisé (true), then Bloqué (false)
+    await selectBaseUiOption(negativeStockTrigger, 'Autorisé');
+    await waitFor(() => {
+      expect(negativeStockTrigger).toHaveTextContent('Autorisé');
+      expect(negativeStockTrigger.textContent?.trim()).not.toBe('true');
+    });
+
+    // Verify exact API query contract remained preserved
+    await waitFor(() => {
+      expect(mockGetPagedSettings).toHaveBeenLastCalledWith({
+        search: undefined,
+        categoryId: 2,
+        isWood: false,
+        isInvoicible: false,
+        allowNegativStock: true,
+        page: 1,
+        pageSize: 25,
+      });
+    });
+
+    // Verify remaining selected labels: Facturable & Bloqué
+    await selectBaseUiOption(invoicibleTrigger, 'Facturable');
+    await waitFor(() => {
+      expect(invoicibleTrigger).toHaveTextContent('Facturable');
+    });
+
+    await selectBaseUiOption(negativeStockTrigger, 'Bloqué');
+    await waitFor(() => {
+      expect(negativeStockTrigger).toHaveTextContent('Bloqué');
+    });
+
+    await waitFor(() => {
+      expect(mockGetPagedSettings).toHaveBeenLastCalledWith({
+        search: undefined,
+        categoryId: 2,
+        isWood: false,
+        isInvoicible: true,
+        allowNegativStock: false,
+        page: 1,
+        pageSize: 25,
+      });
+    });
+
+    // Resetting restores all four default French labels and undefined API params
+    fireEvent.click(screen.getByRole('button', { name: /Réinitialiser/i }));
+    await waitFor(() => {
+      expect(categoryTrigger).toHaveTextContent('Toutes catégories');
+      expect(woodTrigger).toHaveTextContent('Tous types');
+      expect(invoicibleTrigger).toHaveTextContent('Facturation : Tous');
+      expect(negativeStockTrigger).toHaveTextContent('Stock négatif : Tous');
+      expect(mockGetPagedSettings).toHaveBeenLastCalledWith({
+        search: undefined,
+        categoryId: undefined,
+        isWood: undefined,
+        isInvoicible: undefined,
+        allowNegativStock: undefined,
+        page: 1,
+        pageSize: 25,
+      });
     });
   });
 });
