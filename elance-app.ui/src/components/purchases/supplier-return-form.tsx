@@ -243,9 +243,9 @@ export function SupplierReturnForm({ editDocumentId }: SupplierReturnFormProps) 
               isWoodArticle: isWood,
               isGlassArticle: isGlass,
               glassInputs: { nbpieces: 1, height: dm.quantity || 0, width: 1 },
-              packagereference: m.packageReference || '',
-              isinvoicible: m.isInvoiceable ?? true,
-              allownegativstock: m.allowNegativStock ?? false,
+              packagereference: m.packageReference || m.packagereference || '',
+              isinvoicible: m.isinvoicible ?? m.isInvoicible ?? true,
+              allownegativstock: m.allownegativstock ?? m.allowNegativStock ?? false,
               tva_percentage: dm.tva_value > 0 && dm.cost_net_ht > 0
                 ? Math.round((dm.tva_value / dm.cost_net_ht) * 100)
                 : (art?.tva?.taxpercentage || 19)
@@ -308,9 +308,9 @@ export function SupplierReturnForm({ editDocumentId }: SupplierReturnFormProps) 
               isWoodArticle: isWood,
               isGlassArticle: isGlass,
               glassInputs: { nbpieces: 1, height: dm.quantity || 0, width: 1 },
-              packagereference: m.packageReference || '',
-              isinvoicible: m.isInvoiceable ?? true,
-              allownegativstock: m.allowNegativStock ?? false,
+              packagereference: m.packageReference || m.packagereference || '',
+              isinvoicible: m.isinvoicible ?? m.isInvoicible ?? true,
+              allownegativstock: m.allownegativstock ?? m.allowNegativStock ?? false,
               tva_percentage: dm.tva_value > 0 && dm.cost_net_ht > 0
                 ? Math.round((dm.tva_value / dm.cost_net_ht) * 100)
                 : (art?.tva?.taxpercentage || 19)

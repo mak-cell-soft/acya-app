@@ -1208,9 +1208,21 @@ namespace ms.webapp.api.acya.api.Controllers
                   return BadRequest($"Merchandise with ID {merchDto.id} not found.");
                 }
 
-                // Update merchandise properties
-                merchandise.UpdateFromDto(merchDto);
-                _context.Entry(merchandise).State = EntityState.Modified;
+                // Phase A: Protect master-data merchandise flags from transactional document writes.
+                // Sales documents must never overwrite existing merchandise records; non-sales documents
+                // preserve existing IsInvoicible and AllowNegativStock flags (except Service invariants).
+                if (!IsSalesDocumentType(dto.type))
+                {
+                  var preservedIsInvoicible = merchandise.IsInvoicible;
+                  var preservedAllowNegativStock = merchandise.AllowNegativStock;
+                  merchandise.UpdateFromDto(merchDto);
+                  if (!isService)
+                  {
+                    merchandise.IsInvoicible = preservedIsInvoicible;
+                    merchandise.AllowNegativStock = preservedAllowNegativStock;
+                  }
+                  _context.Entry(merchandise).State = EntityState.Modified;
+                }
               }
               // Case 3: Transport Fee line
               else if (merchDto.line_type == LineType.TransportFee)
@@ -2303,8 +2315,19 @@ namespace ms.webapp.api.acya.api.Controllers
               if (merchandise != null)
               {
                 merchDto.id = merchandise.Id;
-                merchandise.UpdateFromDto(merchDto);
-                _context.Entry(merchandise).State = EntityState.Modified;
+                // Phase A: Protect master-data merchandise flags from transactional document edits.
+                if (!IsSalesDocumentType(doc.Type))
+                {
+                  var preservedIsInvoicible = merchandise.IsInvoicible;
+                  var preservedAllowNegativStock = merchandise.AllowNegativStock;
+                  merchandise.UpdateFromDto(merchDto);
+                  if (!isService)
+                  {
+                    merchandise.IsInvoicible = preservedIsInvoicible;
+                    merchandise.AllowNegativStock = preservedAllowNegativStock;
+                  }
+                  _context.Entry(merchandise).State = EntityState.Modified;
+                }
               }
               else
               {
@@ -2971,6 +2994,13 @@ namespace ms.webapp.api.acya.api.Controllers
 
       return Ok(new { count });
     }
+
+    private static bool IsSalesDocumentType(DocumentTypes? type) =>
+      type == DocumentTypes.customerQuote ||
+      type == DocumentTypes.customerOrder ||
+      type == DocumentTypes.customerDeliveryNote ||
+      type == DocumentTypes.customerInvoice ||
+      type == DocumentTypes.customerInvoiceReturn;
 
     #endregion
 

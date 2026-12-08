@@ -557,6 +557,8 @@ function NewSupplierReceiptPageContent() {
     setNewRowPackageReference('');
     setNewRowLengths([]);
     setNewRowGlassInputs({ nbpieces: 1, height: 0, width: 0 });
+    setNewRowIsInvoiceable(true);
+    setNewRowAllowNegativeStock(false);
   };
 
   const handleEditRow = (index: number) => {

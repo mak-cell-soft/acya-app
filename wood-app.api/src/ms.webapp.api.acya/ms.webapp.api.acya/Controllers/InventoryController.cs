@@ -210,6 +210,8 @@ namespace ms.webapp.api.acya.api.Controllers
                                 ArticleId = mDto.article!.id!.Value,
                                 PackageReference = mDto.packagereference ?? "Standard",
                                 Description = mDto.description,
+                                IsInvoicible = true,
+                                AllowNegativStock = false,
                                 UpdatedById = dto.updatedbyid,
                                 IsDeleted = false
                             };
@@ -347,6 +349,8 @@ namespace ms.webapp.api.acya.api.Controllers
                                 ArticleId = mDto.article!.id!.Value,
                                 PackageReference = mDto.packagereference ?? "Standard",
                                 Description = mDto.description,
+                                IsInvoicible = true,
+                                AllowNegativStock = false,
                                 UpdatedById = doc.UpdatedById ?? 1,
                                 IsDeleted = false
                             };
