@@ -13,6 +13,7 @@ namespace ms.webapp.api.acya.api.Interfaces
         Task<decimal> GetCurrentBalanceAsync(int counterpartId);
         Task<AccountStatementDto> GetStatementAsync(int counterpartId, DateTime startDate, DateTime endDate);
         Task SyncLedgerForInvoiceAsync(Document invoice);
+        Task SyncBlLedgerRemainderAsync(Document blDocument);
         Task ResyncAllLedgerAsync();
     }
 }

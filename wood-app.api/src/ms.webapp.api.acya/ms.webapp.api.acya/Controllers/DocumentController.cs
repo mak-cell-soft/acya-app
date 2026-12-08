@@ -48,7 +48,38 @@ namespace ms.webapp.api.acya.api.Controllers
       _configuration = configuration;
       _logger = logger;
       _paymentSummaryService = paymentSummaryService ?? new ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService(context);
-      _invoicingService = invoicingService ?? new ms.webapp.api.acya.api.Services.InvoicingService(context);
+      _invoicingService = invoicingService ?? new ms.webapp.api.acya.api.Services.InvoicingService(context, repository);
+    }
+
+    private int? ResolveAuthenticatedUserId()
+    {
+      var claimVal = User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+      return int.TryParse(claimVal, out var parsed) && parsed > 0 ? parsed : null;
+    }
+
+    [HttpGet("invoiceable-bls")]
+    public async Task<ActionResult<IEnumerable<InvoiceableBlDto>>> GetInvoiceableBls(
+        [FromQuery] string mode = "daily",
+        [FromQuery] DateTime? date = null,
+        [FromQuery] DateTime? startDate = null,
+        [FromQuery] DateTime? endDate = null,
+        [FromQuery] int? customerId = null,
+        [FromQuery] int? blId = null,
+        [FromQuery] int? siteId = null)
+    {
+      var query = new InvoiceableBlQueryDto
+      {
+        Mode = mode,
+        Date = date,
+        StartDate = startDate,
+        EndDate = endDate,
+        CustomerId = customerId,
+        BlId = blId,
+        SiteId = siteId
+      };
+
+      var bls = await _invoicingService.GetInvoiceableBlsAsync(query);
+      return Ok(bls);
     }
 
     [HttpGet("_type")]
@@ -186,6 +217,9 @@ namespace ms.webapp.api.acya.api.Controllers
             .Select(dm => new MerchandiseDto
             {
               id = dm.MerchandiseId,
+              document_merchandise_id = dm.Id,
+              quantity_invoiced = dm.QuantityInvoiced,
+              quantity_remaining_to_invoice = dm.QuantityRemainingToInvoice,
               line_type = dm.Type,
               transporter_id = dm.TransporterId,
               transporter_name = dm.Transporter?.FullName,
@@ -912,6 +946,7 @@ namespace ms.webapp.api.acya.api.Controllers
           .Select(dm => new MerchandiseDto
           {
             id = dm.MerchandiseId,
+            document_merchandise_id = dm.Id,
             line_type = dm.Type,
             transporter_id = dm.TransporterId,
             transporter_name = dm.Transporter?.FullName,
@@ -922,6 +957,8 @@ namespace ms.webapp.api.acya.api.Controllers
             quantity = dm.Quantity,
             quantity_delivered = dm.QuantityDelivered,
             quantity_remaining = dm.QuantityRemaining,
+            quantity_invoiced = dm.QuantityInvoiced,
+            quantity_remaining_to_invoice = Math.Max(0m, (decimal)dm.Quantity - dm.QuantityInvoiced),
             unit_price_ht = dm.UnitPriceHT,
             cost_ht = dm.CostHT,
             discount_percentage = dm.DiscountPercentage,
@@ -1543,16 +1580,21 @@ namespace ms.webapp.api.acya.api.Controllers
             return NotFound();
         }
 
-        // Block deletion if Delivery Note (BL) is already invoiced
+        // Block deletion if Delivery Note (BL) is already partially or fully invoiced
         if (doc.Type == DocumentTypes.customerDeliveryNote)
         {
+            bool hasActiveAllocations = await _context.InvoiceBlLineAllocations
+                .AnyAsync(a => a.SourceBlDocumentId == doc.Id && !a.IsDeleted);
+
             bool isAlreadyInvoiced = doc.IsInvoiced ||
+                doc.InvoicingStatus != InvoicingStatus.NotInvoiced ||
+                hasActiveAllocations ||
                 (doc.ParentDocuments != null && doc.ParentDocuments.Any(p => p.ParentDocument != null && p.ParentDocument.Type == DocumentTypes.customerInvoice && !p.ParentDocument.IsDeleted)) ||
                 (doc.ChildDocuments != null && doc.ChildDocuments.Any(c => c.ChildDocument != null && c.ChildDocument.Type == DocumentTypes.customerInvoice && !c.ChildDocument.IsDeleted));
 
             if (isAlreadyInvoiced)
             {
-                return BadRequest("Ce Bon de Livraison est déjà facturé et ne peut pas être supprimé.");
+                return BadRequest("Ce Bon de Livraison est déjà facturé (partiellement ou totalement) et ne peut pas être supprimé.");
             }
         }
 
@@ -1581,42 +1623,51 @@ namespace ms.webapp.api.acya.api.Controllers
                      }
                 }
 
-                // 1b. If soft-deleting a Customer Invoice, reset IsInvoiced on linked BLs (both directions)
-                //     that are not linked to any other active (non-deleted) Customer Invoice.
+                // 1b. If soft-deleting a Customer Invoice, enforce Decision Q2 payment guard,
+                //     soft-delete active v0.48 line allocations, recompute BL quantities/statuses,
+                //     and record affected BLs so their remaining ledger receivables are restored.
+                var affectedCustomerBlIds = new List<int>();
                 if (doc.Type == DocumentTypes.customerInvoice)
                 {
-                    var linkedBlIds = new HashSet<int>();
-                    if (doc.ChildDocuments != null)
+                    var reversal = await _invoicingService.ReverseInvoiceAllocationsAsync(doc.Id, blockIfActivePaymentsExist: true);
+                    if (!reversal.Success)
                     {
-                        foreach (var rel in doc.ChildDocuments.Where(c => c.ChildDocument != null && c.ChildDocument.Type == DocumentTypes.customerDeliveryNote))
+                        await transaction.RollbackAsync();
+                        return StatusCode(reversal.StatusCode, new
                         {
-                            linkedBlIds.Add(rel.ChildDocumentId);
-                        }
+                            code = reversal.ErrorCode,
+                            message = reversal.ErrorMessage
+                        });
                     }
-                    if (doc.ParentDocuments != null)
-                    {
-                        foreach (var rel in doc.ParentDocuments.Where(p => p.ParentDocument != null && p.ParentDocument.Type == DocumentTypes.customerDeliveryNote))
-                        {
-                            linkedBlIds.Add(rel.ParentDocumentId);
-                        }
-                    }
+                    affectedCustomerBlIds = reversal.AffectedBlIds;
+                }
 
-                    foreach (var blId in linkedBlIds)
-                    {
-                        bool hasAnotherActiveInvoice = await _context.DocumentDocumentRelationships.AnyAsync(r =>
-                            (r.ParentDocumentId == blId && r.ChildDocumentId != doc.Id && r.ChildDocument != null && r.ChildDocument.Type == DocumentTypes.customerInvoice && !r.ChildDocument.IsDeleted)
-                            || (r.ChildDocumentId == blId && r.ParentDocumentId != doc.Id && r.ParentDocument != null && r.ParentDocument.Type == DocumentTypes.customerInvoice && !r.ParentDocument.IsDeleted));
+                // 1c. If soft-deleting a Supplier Invoice, reset linked Supplier Receipts if no other active invoice references them.
+                if (doc.Type == DocumentTypes.supplierInvoice && doc.ChildDocuments != null)
+                {
+                    var receiptIds = doc.ChildDocuments
+                        .Where(c => c.ChildDocument != null && c.ChildDocument.Type == DocumentTypes.supplierReceipt)
+                        .Select(c => c.ChildDocumentId)
+                        .Distinct()
+                        .ToList();
 
-                        if (!hasAnotherActiveInvoice)
+                    foreach (var receiptId in receiptIds)
+                    {
+                        bool hasOtherActiveSupplierInv = await _context.DocumentDocumentRelationships.AnyAsync(r =>
+                            r.ChildDocumentId == receiptId
+                            && r.ParentDocumentId != doc.Id
+                            && r.ParentDocument != null
+                            && r.ParentDocument.Type == DocumentTypes.supplierInvoice
+                            && !r.ParentDocument.IsDeleted);
+
+                        if (!hasOtherActiveSupplierInv)
                         {
-                            var blDoc = await _context.Documents
-                                .Include(d => d.HoldingTaxes)
-                                .FirstOrDefaultAsync(d => d.Id == blId);
-                            if (blDoc != null)
+                            var receipt = await _context.Documents.FirstOrDefaultAsync(d => d.Id == receiptId);
+                            if (receipt != null)
                             {
-                                blDoc.IsInvoiced = false;
-                                await RecalculateParentBillingStatusAsync(blDoc);
-                                _context.Entry(blDoc).State = EntityState.Modified;
+                                receipt.IsInvoiced = false;
+                                receipt.BillingStatus = BillingStatus.NotBilled;
+                                _context.Entry(receipt).State = EntityState.Modified;
                             }
                         }
                     }
@@ -1653,10 +1704,29 @@ namespace ms.webapp.api.acya.api.Controllers
                 doc.DocStatus = DocStatus.Deleted;
                 _context.Entry(doc).State = EntityState.Modified;
                 
-                // 4. Delete Ledger Entry
+                // 4. Delete Ledger Entry & restore affected BL ledger remainders (Section 7.2)
                 await _accountService.DeleteLedgerEntryAsync(doc.Id, doc.Type.ToString()!);
 
                 await _context.SaveChangesAsync();
+
+                if (affectedCustomerBlIds.Count > 0)
+                {
+                    var affectedBls = await _context.Documents
+                        .Include(d => d.HoldingTaxes)
+                        .Where(d => affectedCustomerBlIds.Contains(d.Id))
+                        .ToListAsync();
+
+                    foreach (var blDoc in affectedBls)
+                    {
+                        await RecalculateParentBillingStatusAsync(blDoc);
+                        await _accountService.SyncBlLedgerRemainderAsync(blDoc);
+                        if (blDoc.CounterPartId.HasValue && blDoc.CounterPartId.Value > 0 && blDoc.CounterPartId != doc.CounterPartId)
+                        {
+                            await _balanceService.UpdateCustomerBalanceAsync(blDoc.CounterPartId.Value, "customerDeliveryNote", DateTime.UtcNow);
+                        }
+                    }
+                    await _context.SaveChangesAsync();
+                }
 
                 // 5. Update persistent balance
                 if (doc.CounterPartId > 0)
@@ -1691,28 +1761,69 @@ namespace ms.webapp.api.acya.api.Controllers
     [HttpPost("createinvoice")]
     public async Task<ActionResult> CreateInvoice(GenerateInvoiceDto genDto)
     {
-      if (genDto.docChildrenIds == null || !genDto.docChildrenIds.Any())
-      {
-        return BadRequest("Nothing to Create");
-      }
-
       // Validate the DTO
-      if (genDto.invoiceDoc == null || genDto.invoiceDoc.type == null)
+      if (genDto == null || genDto.invoiceDoc == null || genDto.invoiceDoc.type == null)
       {
         return BadRequest("Invalid document data.");
       }
 
-      var (exceeds, currentTotal, ceiling, msg) = await CheckDailyCeilingAsync(genDto.invoiceDoc.total_net_ttc, genDto.invoiceDoc.creationdate);
-      if (exceeds)
+      // Phase C: Customer BL -> Invoice creation (Single, Customer Grouped, Daily Grouped, and Partial Line Selection)
+      // routes through authoritative IInvoicingService (server-side decimal math, DB IsInvoicible check,
+      // PostgreSQL row locks, v0.48 line allocations, D7 payment transfer guard, C-03b synthetic payment cap).
+      if (genDto.invoiceDoc.type == DocumentTypes.customerInvoice)
       {
-        return StatusCode(422, new {
-          code = "DAILY_CEILING_EXCEEDED",
-          ceiling = ceiling,
-          currentTotal = currentTotal,
-          newInvoiceAmount = genDto.invoiceDoc.total_net_ttc,
-          projectedTotal = currentTotal + genDto.invoiceDoc.total_net_ttc,
-          message = msg
+        var result = await _invoicingService.CreateCustomerInvoiceFromBlsAsync(
+            genDto,
+            ResolveAuthenticatedUserId(),
+            dailyCeilingChecker: async (newInvoiceTtc, creationDate) =>
+            {
+              var (exceeds, currentTotal, ceiling, msg) = await CheckDailyCeilingAsync((double)newInvoiceTtc, creationDate);
+              return (exceeds, (decimal)currentTotal, (decimal)ceiling, msg);
+            });
+
+        if (!result.Success)
+        {
+          if (result.StatusCode == 422 && result.ErrorCode == "DAILY_CEILING_EXCEEDED" && result.ErrorDetails != null)
+          {
+            return StatusCode(result.StatusCode, result.ErrorDetails);
+          }
+
+          return StatusCode(result.StatusCode, new
+          {
+            code = result.ErrorCode,
+            message = result.ErrorMessage,
+            details = result.ErrorDetails
+          });
+        }
+
+        var createdInvoice = result.CreatedInvoice!;
+        await RecordPriceHistory(createdInvoice);
+        await _accountService.SyncLedgerForInvoiceAsync(createdInvoice);
+
+        if (createdInvoice.CounterPartId.HasValue && createdInvoice.CounterPartId.Value > 0)
+        {
+          await _balanceService.UpdateCustomerBalanceAsync(createdInvoice.CounterPartId.Value, "mouvement", DateTime.UtcNow);
+        }
+
+        return Ok(new
+        {
+          id = result.InvoiceId,
+          docRef = result.DocRef,
+          message = "Invoice created successfully",
+          totalHt = result.TotalHt,
+          totalDiscount = result.TotalDiscount,
+          totalTva = result.TotalTva,
+          fiscalStamp = result.FiscalStamp,
+          totalTtc = result.TotalTtc,
+          allocatedLinesCount = result.AllocatedLinesCount,
+          excludedNonInvoicibleLinesCount = result.ExcludedNonInvoicibleLinesCount
         });
+      }
+
+      // Supplier Receipt -> Supplier Invoice workflow (preserved per Decision D4; customer daily ceiling does NOT apply)
+      if (genDto.docChildrenIds == null || !genDto.docChildrenIds.Any())
+      {
+        return BadRequest("Nothing to Create");
       }
 
       // Test the existence of doc with same supplier reference
@@ -2069,6 +2180,7 @@ namespace ms.webapp.api.acya.api.Controllers
           .Select(dm => new MerchandiseDto
           {
             id = dm.MerchandiseId,
+            document_merchandise_id = dm.Id,
             line_type = dm.Type,
             transporter_id = dm.TransporterId,
             transporter_name = dm.Transporter?.FullName,
@@ -2079,6 +2191,8 @@ namespace ms.webapp.api.acya.api.Controllers
             quantity = dm.Quantity,
             quantity_delivered = dm.QuantityDelivered,
             quantity_remaining = dm.QuantityRemaining,
+            quantity_invoiced = dm.QuantityInvoiced,
+            quantity_remaining_to_invoice = Math.Max(0m, (decimal)dm.Quantity - dm.QuantityInvoiced),
             unit_price_ht = dm.UnitPriceHT,
             cost_ht = dm.CostHT,
             discount_percentage = dm.DiscountPercentage,
@@ -2235,9 +2349,10 @@ namespace ms.webapp.api.acya.api.Controllers
             return NotFound("Document not found.");
           }
 
-          if (doc.IsInvoiced)
+          if (doc.IsInvoiced || doc.InvoicingStatus != InvoicingStatus.NotInvoiced)
           {
-            return BadRequest("Cannot edit an invoiced document.");
+            await transaction.RollbackAsync();
+            return BadRequest("Cannot edit an invoiced or partially invoiced document.");
           }
 
           var noStockTypes = new[] {
@@ -2661,6 +2776,20 @@ namespace ms.webapp.api.acya.api.Controllers
                     }
                 }
             }
+        }
+
+        // Phase C (C-01 / C-02): Unify customerDeliveryNote -> customerInvoice conversion through IInvoicingService
+        // (canonical Parent = Invoice, Child = BL; authoritative DB IsInvoicible & decimal math; v0.48 allocations; single ledger sync).
+        if (parent.Type == DocumentTypes.customerDeliveryNote && dto.type == DocumentTypes.customerInvoice)
+        {
+            var genDto = new GenerateInvoiceDto
+            {
+                invoiceDoc = dto,
+                docChildrenIds = new[] { parentId },
+                allowCrossCustomer = false
+            };
+
+            return await CreateInvoice(genDto);
         }
 
         // Determine if parent already moved stock (e.g. BR or BL)

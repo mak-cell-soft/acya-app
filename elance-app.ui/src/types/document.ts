@@ -93,6 +93,12 @@ export enum BillingStatus {
   PartiallyBilled = 3
 }
 
+export enum InvoicingStatus {
+  NotInvoiced = 0,
+  PartiallyInvoiced = 1,
+  FullyInvoiced = 2
+}
+
 export enum LineType {
   Merchandise = 1,
   TransportFee = 2
@@ -143,6 +149,9 @@ export interface Merchandise {
   line_type: LineType;
   transporter_id?: number | null;
   transporter_name?: string;
+  document_merchandise_id?: number;
+  quantity_invoiced?: number;
+  quantity_remaining_to_invoice?: number;
 }
 
 export type PaymentStatusType = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
@@ -185,6 +194,7 @@ export interface Document {
   description: string;
   supplierReference: string;
   isinvoiced: boolean;
+  invoicing_status?: InvoicingStatus;
   merchandises: Merchandise[];
   total_ht_net_doc: number;
   total_discount_doc: number;
@@ -282,6 +292,85 @@ export interface PurchaseSearchFilter {
   documentType?: DocumentTypes;
   page?: number;
   pageSize?: number;
+}
+
+export type LineEligibilityStatus =
+  | 'ELIGIBLE'
+  | 'NON_INVOICIBLE'
+  | 'FULLY_INVOICED'
+  | 'DELETED_MERCHANDISE';
+
+export interface InvoiceableBlQuery {
+  mode: 'daily' | 'customer' | 'single';
+  date?: string;
+  startDate?: string;
+  endDate?: string;
+  customerId?: number;
+  blId?: number;
+  siteId?: number;
+}
+
+export interface InvoiceableBlLine {
+  document_merchandise_id: number;
+  source_bl_document_id: number;
+  merchandise_id: number | null;
+  line_type: LineType;
+  article_reference: string;
+  package_reference: string;
+  description: string;
+  category_name?: string | null;
+  unit?: string | null;
+  is_wood: boolean;
+  is_service: boolean;
+  is_invoicible: boolean;
+  is_deleted_merchandise: boolean;
+  original_quantity: number;
+  quantity_invoiced: number;
+  remaining_quantity: number;
+  unit_price_ht: number;
+  discount_percentage: number;
+  tva_rate: number;
+  remaining_net_ht: number;
+  remaining_tva: number;
+  remaining_ttc: number;
+  is_selectable: boolean;
+  eligibility_status: LineEligibilityStatus;
+  invoiced_by_doc_numbers: string[];
+}
+
+export interface InvoiceableBl {
+  id: number;
+  docnumber: string;
+  creationdate?: string | null;
+  counterpart_id?: number | null;
+  counterpart_name: string;
+  sales_site_id: number;
+  invoicing_status: InvoicingStatus;
+  isinvoiced: boolean;
+  original_total_ht: number;
+  original_total_tva: number;
+  original_total_ttc: number;
+  remaining_invoiceable_ht: number;
+  remaining_invoiceable_tva: number;
+  remaining_invoiceable_ttc: number;
+  total_line_count: number;
+  eligible_line_count: number;
+  has_eligible_lines: boolean;
+  lines: InvoiceableBlLine[];
+}
+
+export interface SelectedInvoiceLinePayload {
+  source_bl_document_id: number;
+  source_bl_line_id: number;
+  quantity: number;
+}
+
+export interface GenerateInvoicePayload {
+  invoiceDoc: Record<string, unknown>;
+  docChildrenIds: number[];
+  selectedLines?: SelectedInvoiceLinePayload[];
+  groupedDiscountPercent?: number;
+  allowCrossCustomer?: boolean;
 }
 
 

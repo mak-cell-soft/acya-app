@@ -30,6 +30,7 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
     public string? description { get; set; }
     public string? supplierReference { get; set; }
     public bool isinvoiced { get; set; }
+    public InvoicingStatus invoicing_status { get; set; } = InvoicingStatus.NotInvoiced;
     public DateTime? creationdate { get; set; }
     public DateTime? updatedate { get; set; }
     public int updatedbyid { get; set; }
@@ -97,6 +98,7 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
       description = entity.Description;
       supplierReference= entity.SupplierReference;
       isinvoiced = entity.IsInvoiced;
+      invoicing_status = entity.InvoicingStatus;
       description = entity.Description;
       creationdate = entity.CreationDate; 
       updatedate = entity.UpdateDate;

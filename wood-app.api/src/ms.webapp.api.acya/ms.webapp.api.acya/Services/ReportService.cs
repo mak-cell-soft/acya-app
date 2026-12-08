@@ -59,19 +59,40 @@ namespace ms.webapp.api.acya.Services
             if (end.HasValue) query = query.Where(l => l.Document!.CreationDate <= end.Value);
             if (siteId.HasValue) query = query.Where(l => l.Document!.SalesSiteId == siteId.Value);
 
-            return await query.Select(l => new SalesReportRow
-            {
-                DocumentReference = l.Document!.DocNumber ?? "",
-                Date = l.Document!.CreationDate ?? DateTime.MinValue,
-                ClientName = l.Document!.CounterPart != null ? (l.Document!.CounterPart!.Name ?? l.Document!.CounterPart!.Fullname!) : "",
-                ArticleReference = l.Merchandise!.Articles!.Reference ?? "",
-                ArticleDescription = l.Merchandise!.Articles!.Description ?? "",
-                Quantity = l.Quantity,
-                UnitPriceHT = l.UnitPriceHT,
-                Discount = l.DiscountPercentage,
-                TotalHT = l.Quantity * l.UnitPriceHT * (1 - l.DiscountPercentage / 100),
-                SalesSite = l.Document.SalesSite != null ? l.Document.SalesSite.Address ?? "" : ""
-            }).OrderByDescending(r => r.Date).ToListAsync();
+            var rawLines = await query.ToListAsync();
+
+            // Phase C: Prevent double-counting by counting ONLY uninvoiced remainder (Quantity - QuantityInvoiced)
+            // on customerDeliveryNote lines alongside 100% of active customerInvoice lines.
+            return rawLines
+                .Select(l =>
+                {
+                    double effectiveQty = l.Document!.Type == DocumentTypes.customerDeliveryNote
+                        ? Math.Max(0d, l.Quantity - (double)l.QuantityInvoiced)
+                        : l.Quantity;
+
+                    if (l.Document.Type == DocumentTypes.customerDeliveryNote && l.Document.IsInvoiced && l.QuantityInvoiced == 0m)
+                    {
+                        effectiveQty = 0d;
+                    }
+
+                    return new { Line = l, EffectiveQty = effectiveQty };
+                })
+                .Where(x => x.EffectiveQty > 0.0001d)
+                .Select(x => new SalesReportRow
+                {
+                    DocumentReference = x.Line.Document!.DocNumber ?? "",
+                    Date = x.Line.Document!.CreationDate ?? DateTime.MinValue,
+                    ClientName = x.Line.Document!.CounterPart != null ? (x.Line.Document!.CounterPart!.Name ?? x.Line.Document!.CounterPart!.Fullname!) : "",
+                    ArticleReference = x.Line.Merchandise?.Articles?.Reference ?? "",
+                    ArticleDescription = x.Line.Merchandise?.Articles?.Description ?? x.Line.Description ?? "",
+                    Quantity = x.EffectiveQty,
+                    UnitPriceHT = x.Line.UnitPriceHT,
+                    Discount = x.Line.DiscountPercentage,
+                    TotalHT = x.EffectiveQty * x.Line.UnitPriceHT * (1 - x.Line.DiscountPercentage / 100),
+                    SalesSite = x.Line.Document.SalesSite != null ? x.Line.Document.SalesSite.Address ?? "" : ""
+                })
+                .OrderByDescending(r => r.Date)
+                .ToList();
         }
 
         private async Task<List<ProfitabilityReportRow>> GetProfitabilityReportData(DateTime? start, DateTime? end, int? siteId)
@@ -81,21 +102,47 @@ namespace ms.webapp.api.acya.Services
                 .Include(l => l.Merchandise)
                 .ThenInclude(m => m!.Articles)
                 .Where(l => l.Document!.Type == DocumentTypes.customerInvoice || l.Document.Type == DocumentTypes.customerDeliveryNote)
-                .Where(l => !l.Document!.IsDeleted);
+                .Where(l => !l.Document!.IsDeleted && l.Merchandise != null && l.Merchandise.Articles != null);
 
             if (start.HasValue) query = query.Where(l => l.Document!.CreationDate >= start.Value);
             if (end.HasValue) query = query.Where(l => l.Document!.CreationDate <= end.Value);
             if (siteId.HasValue) query = query.Where(l => l.Document!.SalesSiteId == siteId.Value);
 
-            var grouped = await query.GroupBy(l => new { l.Merchandise!.ArticleId, l.Merchandise.Articles!.Reference, l.Merchandise.Articles.Description, l.Merchandise.Articles.LastPurchasePriceTTC })
+            var rawLines = await query.ToListAsync();
+
+            var effectiveLines = rawLines
+                .Select(l =>
+                {
+                    double effectiveQty = l.Document!.Type == DocumentTypes.customerDeliveryNote
+                        ? Math.Max(0d, l.Quantity - (double)l.QuantityInvoiced)
+                        : l.Quantity;
+
+                    if (l.Document.Type == DocumentTypes.customerDeliveryNote && l.Document.IsInvoiced && l.QuantityInvoiced == 0m)
+                    {
+                        effectiveQty = 0d;
+                    }
+
+                    return new { Line = l, EffectiveQty = effectiveQty };
+                })
+                .Where(x => x.EffectiveQty > 0.0001d);
+
+            var grouped = effectiveLines
+                .GroupBy(x => new
+                {
+                    x.Line.Merchandise!.ArticleId,
+                    x.Line.Merchandise.Articles!.Reference,
+                    x.Line.Merchandise.Articles.Description,
+                    x.Line.Merchandise.Articles.LastPurchasePriceTTC
+                })
                 .Select(g => new
                 {
                     g.Key.Reference,
                     g.Key.Description,
                     g.Key.LastPurchasePriceTTC,
-                    TotalQty = g.Sum(l => l.Quantity),
-                    TotalSalesHT = g.Sum(l => l.Quantity * l.UnitPriceHT * (1 - l.DiscountPercentage / 100))
-                }).ToListAsync();
+                    TotalQty = g.Sum(x => x.EffectiveQty),
+                    TotalSalesHT = g.Sum(x => x.EffectiveQty * x.Line.UnitPriceHT * (1 - x.Line.DiscountPercentage / 100))
+                })
+                .ToList();
 
             return grouped.Select(g => {
                 double costHT = g.LastPurchasePriceTTC / 1.19; 

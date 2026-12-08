@@ -1,28 +1,16 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import {
-  X,
-  Plus,
-  ArrowRight,
-  Layers,
-  Sparkles,
-  Search,
-  CheckSquare,
-  Square,
-  Calendar,
-  Lock
-} from 'lucide-react';
+import React, { useState, useMemo, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { X, Search, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue
+  SelectValue,
 } from '@/components/ui/select';
 import { documentService } from '@/services/components/document.service';
 import { useCustomers } from '@/hooks/use-customers';
@@ -30,199 +18,213 @@ import { getCustomerDisplayName } from '@/types/customer';
 import { CustomerSolvencyBadge } from '@/components/customers/customer-solvency-badge';
 import { useSites } from '@/hooks/use-enterprise';
 import { useAppVariables } from '@/hooks/use-app-variables';
-import { DocumentTypes, DocStatus, BillingStatus, Document } from '@/types/document';
-import { Separator } from '@/components/ui/separator';
+import {
+  DocumentTypes,
+  DocStatus,
+  BillingStatus,
+  Document,
+  GenerateInvoicePayload,
+} from '@/types/document';
+import { useAuthStore } from '@/store/use-auth-store';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
+import {
+  buildDefaultBlSelection,
+  computeHierarchicalEstimate,
+  LineSelectionEntry,
+} from '@/lib/invoice-math';
+import {
+  HierarchicalBlInvoiceSelector,
+  HierarchicalInvoiceSummaryCard,
+} from '@/components/sales/hierarchical-bl-invoice-selector';
 
-// Props for the client-specific batch conversion modal
 interface CustomerSingleBatchConversionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
 
+const getStartOfMonthString = (d: Date = new Date()) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}-01`;
+};
+
+const getEndOfMonthString = (d: Date = new Date()) => {
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1;
+  const lastDay = new Date(year, month, 0).getDate();
+  const monthStr = String(month).padStart(2, '0');
+  return `${year}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
+};
+
 export function CustomerSingleBatchConversionModal({
   isOpen,
   onClose,
-  onSuccess
+  onSuccess,
 }: CustomerSingleBatchConversionModalProps) {
-  // Query custom React hooks to load system dependencies
+  if (!isOpen) return null;
+  return <CustomerSingleBatchConversionModalContent onClose={onClose} onSuccess={onSuccess} />;
+}
+
+function CustomerSingleBatchConversionModalContent({
+  onClose,
+  onSuccess,
+}: Omit<CustomerSingleBatchConversionModalProps, 'isOpen'>) {
+  const { user } = useAuthStore();
   const { data: customers } = useCustomers('Customer');
   const { data: sites } = useSites();
   const { data: stampTaxesData } = useAppVariables('Taxe');
   const { data: workflowVars = [] } = useAppVariables('Workflow');
 
-  const isRSBlockingEnabled = workflowVars.some(v => v.name === 'InvoiceWithoutRSBlocking' && v.isactive);
+  const isRSBlockingEnabled = workflowVars.some(
+    (v) => v.name === 'InvoiceWithoutRSBlocking' && v.isactive
+  );
 
-  // Customer selection states
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
-  const [invoicesWithoutRSCount, setInvoicesWithoutRSCount] = useState<number>(0);
   const [customerSearchQuery, setCustomerSearchQuery] = useState<string>('');
   const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);
-
-  useEffect(() => {
-    if (selectedCustomerId) {
-      documentService.getCustomerInvoicesWithoutRS(parseInt(selectedCustomerId))
-        .then((count) => setInvoicesWithoutRSCount(count))
-        .catch(() => setInvoicesWithoutRSCount(0));
-    } else {
-      setInvoicesWithoutRSCount(0);
-    }
-  }, [selectedCustomerId]);
-
-  // Helper: Retrieve start date of the current month in YYYY-MM-DD
-  const getStartOfMonthString = (d: Date = new Date()) => {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    return `${year}-${month}-01`;
-  };
-
-  // Helper: Retrieve end date of the current month in YYYY-MM-DD
-  const getEndOfMonthString = (d: Date = new Date()) => {
-    const year = d.getFullYear();
-    const month = d.getMonth() + 1;
-    const lastDay = new Date(year, month, 0).getDate();
-    const monthStr = String(month).padStart(2, '0');
-    return `${year}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
-  };
-
-  // Date range filters
-  const [startDate, setStartDate] = useState<string>(getStartOfMonthString());
-  const [endDate, setEndDate] = useState<string>(getEndOfMonthString());
-
-  // Delivery Notes states
-  const [nonInvoicedBls, setNonInvoicedBls] = useState<Document[]>([]);
-  const [loadingBls, setLoadingBls] = useState(false);
-  const [selectedBlIds, setSelectedBlIds] = useState<number[]>([]);
-
-  // Invoice parameters
-  const [selectedSiteId, setSelectedSiteId] = useState<string>('');
+  const [startDate, setStartDate] = useState<string>(() => getStartOfMonthString());
+  const [endDate, setEndDate] = useState<string>(() => getEndOfMonthString());
+  const [selectedSiteIdOverride, setSelectedSiteIdOverride] = useState<string | null>(null);
+  const [stampTaxIdOverride, setStampTaxIdOverride] = useState<string | null>(null);
   const [description, setDescription] = useState<string>('');
-  const [stampTaxId, setStampTaxId] = useState<string>('');
-  // NOTE: rsTaxId state is removed as RS selection is no longer required.
   const [submitting, setSubmitting] = useState(false);
 
-  // Filter out soft-deleted taxes from configuration
-  const stampTaxes = stampTaxesData?.filter((v) => !v.isdeleted) || [];
-  // NOTE: rsTaxes configuration is removed as Retenue à la Source is no longer selected.
+  const stampTaxes = useMemo(
+    () => stampTaxesData?.filter((v) => !v.isdeleted) || [],
+    [stampTaxesData]
+  );
 
-  // Synchronize customer search text input when selecting a customer ID
-  useEffect(() => {
-    if (selectedCustomerId && customers) {
-      const c = customers.find((c) => c.id.toString() === selectedCustomerId);
-      if (c) {
-        const fullName = getCustomerDisplayName(c);
-        setCustomerSearchQuery(fullName);
-      }
-    } else if (!selectedCustomerId) {
-      setCustomerSearchQuery('');
+  const defaultSiteId = useMemo(() => {
+    if (!sites || sites.length === 0) return '';
+    const activeSite = sites.find((s) => s.isForsale) || sites[0];
+    return activeSite ? activeSite.id.toString() : '';
+  }, [sites]);
+  const selectedSiteId = selectedSiteIdOverride ?? defaultSiteId;
+
+  const defaultStampTaxId = useMemo(() => {
+    if (stampTaxes.length === 0) return '';
+    const defaultStamp =
+      stampTaxes.find((t) => t.isdefault === true) ||
+      stampTaxes.find(
+        (t) => parseFloat(t.value || '0') === 1.0 || parseFloat(t.value || '0') === 0.6
+      ) ||
+      stampTaxes[0];
+    return defaultStamp ? defaultStamp.id.toString() : '';
+  }, [stampTaxes]);
+  const stampTaxId = stampTaxIdOverride ?? defaultStampTaxId;
+
+  const { data: invoicesWithoutRSCount = 0 } = useQuery({
+    queryKey: ['customer-invoices-without-rs', selectedCustomerId],
+    queryFn: () => documentService.getCustomerInvoicesWithoutRS(parseInt(selectedCustomerId, 10)),
+    enabled: Boolean(selectedCustomerId),
+  });
+
+  const filterKey = `${selectedCustomerId}|${startDate}|${endDate}`;
+
+  const {
+    data: invoiceableBls = [],
+    isLoading: loadingBls,
+    isError: isLoadError,
+    refetch: refetchBls,
+  } = useQuery({
+    queryKey: ['invoiceable-bls', 'customer', selectedCustomerId, startDate, endDate],
+    queryFn: () =>
+      documentService.getInvoiceableBls({
+        mode: 'customer',
+        customerId: parseInt(selectedCustomerId, 10),
+        startDate,
+        endDate,
+      }),
+    enabled: Boolean(selectedCustomerId && startDate && endDate),
+    staleTime: 0,
+  });
+
+  const [selectionState, setSelectionState] = useState<{
+    key: string;
+    overrides: Record<number, LineSelectionEntry>;
+  }>({ key: '', overrides: {} });
+
+  const [expandedState, setExpandedState] = useState<{
+    key: string;
+    ids: Set<number> | null;
+  }>({ key: '', ids: null });
+
+  const defaultSelection = useMemo(
+    () => buildDefaultBlSelection(invoiceableBls),
+    [invoiceableBls]
+  );
+
+  const selection = useMemo<Record<number, LineSelectionEntry>>(() => {
+    if (selectionState.key !== filterKey) return defaultSelection;
+    return { ...defaultSelection, ...selectionState.overrides };
+  }, [filterKey, defaultSelection, selectionState]);
+
+  const handleSelectionChange = useCallback<
+    React.Dispatch<React.SetStateAction<Record<number, LineSelectionEntry>>>
+  >(
+    (updater) => {
+      setSelectionState((prev) => {
+        const base =
+          prev.key === filterKey
+            ? { ...defaultSelection, ...prev.overrides }
+            : defaultSelection;
+        const next = typeof updater === 'function' ? updater(base) : updater;
+        return { key: filterKey, overrides: next };
+      });
+    },
+    [filterKey, defaultSelection]
+  );
+
+  const expandedBlIds = useMemo<Set<number>>(() => {
+    if (expandedState.key === filterKey && expandedState.ids !== null) {
+      return expandedState.ids;
     }
-  }, [selectedCustomerId, customers]);
+    return invoiceableBls.length === 1 ? new Set([invoiceableBls[0].id]) : new Set();
+  }, [filterKey, expandedState, invoiceableBls]);
 
-  // Filter customers list by matching search input query
+  const handleToggleExpand = useCallback(
+    (blId: number) => {
+      setExpandedState((prev) => {
+        const current =
+          prev.key === filterKey && prev.ids !== null
+            ? prev.ids
+            : invoiceableBls.length === 1
+              ? new Set([invoiceableBls[0].id])
+              : new Set<number>();
+        const next = new Set(current);
+        if (next.has(blId)) next.delete(blId);
+        else next.add(blId);
+        return { key: filterKey, ids: next };
+      });
+    },
+    [filterKey, invoiceableBls]
+  );
+
+  const handleExpandAll = useCallback(() => {
+    setExpandedState({ key: filterKey, ids: new Set(invoiceableBls.map((b) => b.id)) });
+  }, [filterKey, invoiceableBls]);
+
+  const handleCollapseAll = useCallback(() => {
+    setExpandedState({ key: filterKey, ids: new Set() });
+  }, [filterKey]);
+
   const filteredCustomers = (customers || []).filter((cust) => {
     const name = getCustomerDisplayName(cust).toLowerCase();
     const query = customerSearchQuery.toLowerCase();
     return name.includes(query);
   });
 
-  // Fetch Delivery Notes (BLs) matching selected customer and date range filter
-  // NOTE: Unlike Facturation Groupée, here we strictly filter by the pre-selected customer ID.
-  useEffect(() => {
-    if (isOpen && selectedCustomerId && startDate && endDate) {
-      setLoadingBls(true);
-      setSelectedBlIds([]);
-      documentService
-        .getByType(DocumentTypes.customerDeliveryNote)
-        .then((data: Document[]) => {
-          const filtered = (data || []).filter((doc: Document) => {
-            if (!doc.creationdate) return false;
-            const d = new Date(doc.creationdate);
-            const docDateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            const isSameCustomer = doc.counterpart?.id?.toString() === selectedCustomerId;
-            const notInvoiced = !doc.isinvoiced;
-            const withinRange = docDateStr >= startDate && docDateStr <= endDate;
-            return isSameCustomer && notInvoiced && withinRange && !doc.isdeleted;
-          });
-          // Sort descending (latest first) to make it easy to view
-          filtered.sort((a, b) => (b.docnumber || '').localeCompare(a.docnumber || ''));
-          setNonInvoicedBls(filtered);
-        })
-        .catch((err) => {
-          console.error('Failed to load client BLs:', err);
-          toast.error('Erreur lors du chargement des bons de livraison.');
-        })
-        .finally(() => {
-          setLoadingBls(false);
-        });
-    } else {
-      setNonInvoicedBls([]);
-      setSelectedBlIds([]);
-    }
-  }, [isOpen, selectedCustomerId, startDate, endDate]);
-
-  // Reset modal state on open
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedCustomerId('');
-      setCustomerSearchQuery('');
-      setSelectedBlIds([]);
-      setStartDate(getStartOfMonthString());
-      setEndDate(getEndOfMonthString());
-      setDescription('');
-    }
-  }, [isOpen]);
-
-  // Pre-fill active default site/depot
-  useEffect(() => {
-    if (sites && sites.length > 0) {
-      const activeSite = sites.find((s) => s.isForsale) || sites[0];
-      if (activeSite) setSelectedSiteId(activeSite.id.toString());
-    }
-  }, [sites]);
-
-  // Pre-fill default taxes (0.600 stamp)
-  // WHY: Retenue à la Source (RS) logic is removed per requirements; we only pre-fill stamp taxes.
-  useEffect(() => {
-    if (stampTaxes.length > 0) {
-      const defaultStamp = stampTaxes.find((t) => parseFloat(t.value || '0') === 1.0 || parseFloat(t.value || '0') === 0.6) || stampTaxes[0];
-      if (defaultStamp) setStampTaxId(defaultStamp.id.toString());
-    }
-  }, [stampTaxesData]);
-
-  // Toggle selection check on a single BL
-  const toggleSelectBl = (id: number) => {
-    setSelectedBlIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  // Toggle select/deselect all rows
-  const handleSelectAll = () => {
-    if (selectedBlIds.length === nonInvoicedBls.length) {
-      setSelectedBlIds([]);
-    } else {
-      setSelectedBlIds(nonInvoicedBls.map((b) => b.id));
-    }
-  };
-
-  // Compute live totals of selected BLs (No manual discount field allowed)
-  const selectedBlObjects = nonInvoicedBls.filter((b) => selectedBlIds.includes(b.id));
-  const rawHtSum = selectedBlObjects.reduce((acc, curr) => acc + (curr.total_ht_net_doc + curr.total_discount_doc || 0), 0);
-  const discountSum = selectedBlObjects.reduce((acc, curr) => acc + (curr.total_discount_doc || 0), 0);
-  const netHtSum = selectedBlObjects.reduce((acc, curr) => acc + (curr.total_ht_net_doc || 0), 0);
-  const taxSum = selectedBlObjects.reduce((acc, curr) => acc + (curr.total_tva_doc || 0), 0);
-  const baseTtcSum = selectedBlObjects.reduce((acc, curr) => acc + (curr.total_net_ttc || 0), 0);
-
-  const activeStamp = stampTaxes.find((t) => t.id === parseInt(stampTaxId));
-
+  const activeStamp = stampTaxes.find((t) => t.id === parseInt(stampTaxId, 10));
   const stampAmount = activeStamp ? parseFloat(activeStamp.value || '0') : 0;
-  // WHY: RS is removed from client batch conversion. Net payable calculation is simplified to TTC + stamp.
-  const finalNetPayable = Math.max(0, baseTtcSum + stampAmount);
 
-  // Submit and create standard invoice via API
+  const estimate = useMemo(
+    () => computeHierarchicalEstimate(invoiceableBls, selection, 0, stampAmount),
+    [invoiceableBls, selection, stampAmount]
+  );
+
   const handleConvert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCustomerId) {
@@ -231,161 +233,114 @@ export function CustomerSingleBatchConversionModal({
     }
 
     if (invoicesWithoutRSCount > 0 && isRSBlockingEnabled) {
-      toast.error(`Facturation pour ce client impossible : Ce client possède ${invoicesWithoutRSCount} ancienne(s) facture(s) sans Retenue à la Source (RS). (Mode Bloquant actif)`);
+      toast.error(
+        `Facturation pour ce client impossible : Ce client possède ${invoicesWithoutRSCount} ancienne(s) facture(s) sans Retenue à la Source (RS). (Mode Bloquant actif)`
+      );
       return;
     }
 
-    if (selectedBlIds.length === 0) {
-      toast.warning('Veuillez sélectionner au moins un bon de livraison à facturer.');
+    if (estimate.selectedLineCount === 0) {
+      toast.warning('Veuillez sélectionner au moins une ligne facturable.');
+      return;
+    }
+
+    if (estimate.hasValidationErrors) {
+      toast.warning('Veuillez corriger les quantités invalides avant de générer la facture.');
       return;
     }
 
     setSubmitting(true);
 
     try {
-      const selectedCustObj = customers?.find((c) => c.id === parseInt(selectedCustomerId));
+      const selectedCustObj = customers?.find((c) => c.id === parseInt(selectedCustomerId, 10));
       const selectedSiteObj = sites?.find((s) => s.id.toString() === selectedSiteId);
+      const selectedDocNumbers = invoiceableBls
+        .filter((b) => estimate.selectedBlIds.includes(b.id))
+        .map((b) => b.docnumber);
 
-      // C#/API Contract: Standard invoice (isservice = false) skips client discount fields but respects stamp tax & RS.
-      // We pass the parent Invoice document containing calculated sums, and the children BL ids list.
-      const invoiceDoc: any = {
+      const invoiceDoc: Partial<Document> & Record<string, unknown> = {
         id: 0,
         type: DocumentTypes.customerInvoice,
-        counterpart_id: parseInt(selectedCustomerId),
         counterpart: selectedCustObj,
         creationdate: new Date().toISOString(),
-        sales_site_id: parseInt(selectedSiteId),
-        sales_site: selectedSiteObj ? { id: selectedSiteObj.id } : null,
+        sales_site: selectedSiteObj
+          ? ({ id: selectedSiteObj.id } as Document['sales_site'])
+          : undefined,
         docstatus: DocStatus.Validated,
-        billingstatus: BillingStatus.Billed,
-        description: description || `Facturation client des BLs: ${selectedBlObjects.map(b => b.docnumber).join(', ')}`,
-        currencycode: 'TND',
-        changerate: 1.0,
-        taxeId: stampTaxId ? parseInt(stampTaxId) : null,
-        taxe: activeStamp ? { id: activeStamp.id } : null,
-        // Flag C#/API contract assumptions: The API accepts null holdingTaxId and withholdingtax=false for no withholding tax.
+        billingstatus: BillingStatus.NotBilled,
+        description:
+          description || `Facturation client des BLs: ${selectedDocNumbers.join(', ')}`,
+        currency: 'TND',
+        exchangeRate: 1.0,
+        taxeId: stampTaxId ? parseInt(stampTaxId, 10) : null,
+        taxe: activeStamp ? ({ id: activeStamp.id } as Document['taxe']) : undefined,
         holdingTaxId: null,
         withholdingtax: false,
-        holdingtax: null,
-        isservice: false, // Set to false for standard invoicing (Facturation pour un Client)
-        updatedbyid: 1,
-        total_ht_net_doc: parseFloat(netHtSum.toFixed(3)),
-        total_discount_doc: parseFloat(discountSum.toFixed(3)),
-        total_tva_doc: parseFloat(taxSum.toFixed(3)),
-        total_net_ttc: parseFloat((baseTtcSum + stampAmount).toFixed(3)), // Net TTC
-        total_net_payable: parseFloat(finalNetPayable.toFixed(3)),
-      }
-
-      const payload = {
-        invoiceDoc,
-        docChildrenIds: selectedBlIds
+        isservice: false,
+        updatedbyid: parseInt(user?.id || '0', 10),
       };
 
-      // Call Backend REST API Controller: DocumentController.CreateInvoice
+      const payload: GenerateInvoicePayload = {
+        invoiceDoc,
+        docChildrenIds: estimate.selectedBlIds,
+        selectedLines: estimate.selectedPayloadLines,
+        groupedDiscountPercent: 0,
+        allowCrossCustomer: false,
+      };
+
       await documentService.createInvoice(payload);
       toast.success('Facture client générée avec succès.');
       onSuccess();
       onClose();
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const error = err as {
+        response?: { status?: number; data?: { code?: string; message?: string } | string };
+      };
       console.error('Failed to create customer batch invoice:', err);
-      if (err.response?.status === 422 && err.response?.data?.code === 'DAILY_CEILING_EXCEEDED') {
-        const data = err.response.data;
+      const status = error.response?.status;
+      const data = error.response?.data;
+      const code = typeof data === 'object' && data !== null ? data.code : undefined;
+      const message =
+        typeof data === 'object' && data !== null
+          ? data.message
+          : typeof data === 'string'
+            ? data
+            : undefined;
+
+      if (status === 422 && code === 'DAILY_CEILING_EXCEEDED') {
         toast.error('Plafond journalier de facturation dépassé', {
-          description: data.message || `L'opération est annulée car elle dépasse le plafond journalier.`,
-          duration: 7000
+          description:
+            message || "L'opération est annulée car elle dépasse le plafond journalier.",
+          duration: 7000,
         });
+      } else if (status === 409) {
+        toast.error('Conflit de facturation', {
+          description:
+            message ||
+            'Une ou plusieurs lignes ont déjà été facturées entre-temps. Liste actualisée.',
+          duration: 6000,
+        });
+        setSelectionState({ key: '', overrides: {} });
+        void refetchBls();
       } else {
-        toast.error(err.response?.data?.message || 'Erreur lors de la génération de la facture.');
+        toast.error(message || 'Erreur lors de la génération de la facture.');
       }
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Helper rendering the BL table or loading states
-  const renderDeliveryNotesContent = () => {
-    if (!selectedCustomerId) {
-      return (
-        <div className="text-center py-20 text-sand-400 italic">
-          Veuillez sélectionner un client pour afficher ses bons de livraison non-facturés.
-        </div>
-      );
-    }
-
-    if (loadingBls) {
-      return (
-        <div className="flex flex-col items-center justify-center py-20 space-y-2">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-corp-blue-600"></div>
-          <p className="text-xs text-sand-400 font-medium">Chargement des BLs...</p>
-        </div>
-      );
-    }
-
-    if (nonInvoicedBls.length === 0) {
-      return (
-        <div className="text-center py-20 text-sand-400">
-          Aucun bon de livraison non-facturé pour ce client dans la période sélectionnée.
-        </div>
-      );
-    }
-
-    return (
-      <table className="w-full text-left text-xs border-collapse">
-        <thead>
-          <tr className="bg-sand-50/50 border-b border-sand-200 text-sand-400 font-bold uppercase tracking-wider">
-            <th className="w-12 px-4 py-3 text-center">Sélection</th>
-            <th className="px-4 py-3">Document</th>
-            <th className="px-4 py-3">Date de création</th>
-            <th className="px-4 py-3 text-right">Montant TTC</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-sand-100 text-sand-800">
-          {nonInvoicedBls.map((bl) => {
-            const isChecked = selectedBlIds.includes(bl.id);
-            return (
-              <tr
-                key={bl.id}
-                onClick={() => toggleSelectBl(bl.id)}
-                className="hover:bg-sand-50/50 cursor-pointer transition-colors"
-              >
-                <td className="py-3 text-center" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => toggleSelectBl(bl.id)}
-                    className="text-corp-blue-750 focus:outline-none"
-                  >
-                    {isChecked ? (
-                      <CheckSquare className="w-4 h-4 text-corp-blue-800" />
-                    ) : (
-                      <Square className="w-4 h-4 text-sand-300" />
-                    )}
-                  </button>
-                </td>
-                <td className="px-4 py-3 font-bold text-sand-900">{bl.docnumber}</td>
-                <td className="px-4 py-3 text-sand-500">
-                  {new Date(bl.creationdate!).toLocaleDateString('fr-FR')}
-                </td>
-                <td className="px-4 py-3 text-right font-mono font-bold">
-                  {(bl.total_net_ttc || 0).toLocaleString(
-                    'fr-FR',
-                    { minimumFractionDigits: 3 }
-                  )}{' '}
-                  DT
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    );
-  };
-
-  if (!isOpen) return null;
+  const canSubmit =
+    !submitting &&
+    !loadingBls &&
+    Boolean(selectedCustomerId) &&
+    estimate.selectedLineCount > 0 &&
+    !estimate.hasValidationErrors &&
+    !(invoicesWithoutRSCount > 0 && isRSBlockingEnabled);
 
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        {/* Backdrop glassmorphism overlay */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 0.5 }}
@@ -394,41 +349,41 @@ export function CustomerSingleBatchConversionModal({
           className="absolute inset-0 bg-black/40 backdrop-blur-xs"
         />
 
-        {/* Modal content container */}
         <motion.div
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
-          className="relative w-full max-w-4xl bg-white rounded-xl shadow-2xl overflow-hidden border border-sand-100 z-10 flex flex-col max-h-[90vh]"
+          className="relative w-full max-w-6xl bg-white rounded-xl shadow-2xl overflow-hidden border border-sand-100 z-10 flex flex-col max-h-[92vh]"
         >
-          {/* Header styling matching the primary Forest design guidelines */}
+          {/* Header */}
           <div className="px-6 py-5 bg-white border-b border-sand-100 flex items-center justify-between">
             <div className="space-y-0.5">
               <span className="text-[10px] font-bold tracking-widest uppercase text-corp-blue-600">
                 Facturation pour un Client
               </span>
               <h2 className="text-xl text-corp-blue-950 font-bold">
-                Générer Facture Client (Regroupement)
+                Générer Facture Client (Regroupement par Marchandises)
               </h2>
             </div>
             <Button
+              type="button"
               onClick={onClose}
               variant="ghost"
               size="icon"
-              className="text-sand-400 hover:bg-sand-100 hover:text-corp-blue-950  rounded-full"
+              aria-label="Fermer"
+              className="text-sand-400 hover:bg-sand-100 hover:text-corp-blue-950 rounded-full"
             >
               <X className="w-5 h-5" />
             </Button>
           </div>
 
-          {/* Body structure with spatial grid layouts */}
+          {/* Body */}
           <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 bg-[#fcfbfa]">
-            {/* Left Column: Customer & Date filters, Delivery Notes (7 cols) */}
-            <div className="lg:col-span-7 space-y-6">
-              
-              {/* Customer Selector Search dropdown */}
+            <div className="lg:col-span-8 space-y-5">
               <div className="space-y-1.5 relative">
-                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">Client à facturer</label>
+                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">
+                  Client à facturer
+                </label>
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sand-400 pointer-events-none" />
                   <Input
@@ -461,10 +416,30 @@ export function CustomerSingleBatchConversionModal({
 
                 {selectedCustomerId && (
                   <div className="pt-1 animate-in fade-in slide-in-from-top-1 duration-200">
-                    <CustomerSolvencyBadge 
-                      customerId={parseInt(selectedCustomerId)} 
-                      creditLimit={customers?.find(c => c.id.toString() === selectedCustomerId)?.maximumsalesbar} 
+                    <CustomerSolvencyBadge
+                      customerId={parseInt(selectedCustomerId, 10)}
+                      creditLimit={
+                        customers?.find((c) => c.id.toString() === selectedCustomerId)
+                          ?.maximumsalesbar
+                      }
                     />
+                  </div>
+                )}
+
+                {invoicesWithoutRSCount > 0 && (
+                  <div
+                    className={cn(
+                      'mt-2 p-2.5 rounded-xl border flex items-start gap-2 text-xs font-semibold',
+                      isRSBlockingEnabled
+                        ? 'bg-red-50 border-red-200 text-red-800'
+                        : 'bg-amber-50 border-amber-200 text-amber-900'
+                    )}
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      Ce client possède {invoicesWithoutRSCount} ancienne(s) facture(s) sans RS.
+                      {isRSBlockingEnabled ? ' (Mode bloquant actif)' : ''}
+                    </span>
                   </div>
                 )}
 
@@ -483,8 +458,10 @@ export function CustomerSingleBatchConversionModal({
                             key={cust.id}
                             type="button"
                             className={cn(
-                              "w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-all flex items-center justify-between",
-                              isSelected ? "bg-corp-blue-800 text-white" : "text-sand-800 hover:bg-sand-50"
+                              'w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-all flex items-center justify-between',
+                              isSelected
+                                ? 'bg-corp-blue-800 text-white'
+                                : 'text-sand-800 hover:bg-sand-50'
                             )}
                             onClick={() => {
                               setSelectedCustomerId(cust.id.toString());
@@ -494,10 +471,12 @@ export function CustomerSingleBatchConversionModal({
                           >
                             <span>{fullName}</span>
                             {cust.phonenumberone && (
-                              <span className={cn(
-                                "text-[10px]",
-                                isSelected ? "text-corp-blue-200" : "text-sand-400"
-                              )}>
+                              <span
+                                className={cn(
+                                  'text-[10px]',
+                                  isSelected ? 'text-corp-blue-200' : 'text-sand-400'
+                                )}
+                              >
                                 {cust.phonenumberone}
                               </span>
                             )}
@@ -514,10 +493,11 @@ export function CustomerSingleBatchConversionModal({
                 )}
               </div>
 
-              {/* Date Range selectors (Start and End dates) */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">Date de début</label>
+                  <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">
+                    Date de début
+                  </label>
                   <Input
                     type="date"
                     value={startDate}
@@ -526,7 +506,9 @@ export function CustomerSingleBatchConversionModal({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">Date de fin</label>
+                  <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">
+                    Date de fin
+                  </label>
                   <Input
                     type="date"
                     value={endDate}
@@ -536,48 +518,60 @@ export function CustomerSingleBatchConversionModal({
                 </div>
               </div>
 
-              {/* Uninvoiced BL list table */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-base text-corp-blue-950">Bons de livraison non-facturés</h3>
-                  {nonInvoicedBls.length > 0 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={handleSelectAll}
-                      className="text-xs text-corp-blue-800 font-bold hover:bg-corp-blue-50"
-                    >
-                      {selectedBlIds.length === nonInvoicedBls.length
-                        ? 'Tout désélectionner'
-                        : 'Sélectionner tout'}
-                    </Button>
-                  )}
-                </div>
+              <div className="space-y-2.5">
+                <h3 className="font-bold text-sm text-corp-blue-950">
+                  Bons de livraison et marchandises éligibles
+                </h3>
 
-                <div className="border border-sand-200/80 rounded-[20px] overflow-hidden bg-white shadow-xs min-h-[250px] max-h-[350px] overflow-y-auto">
-                  {renderDeliveryNotesContent()}
-                </div>
+                {!selectedCustomerId ? (
+                  <div className="border border-sand-200/80 rounded-2xl bg-white py-16 text-center text-xs text-sand-400 italic">
+                    Veuillez sélectionner un client pour afficher ses bons de livraison et leurs marchandises.
+                  </div>
+                ) : (
+                  <HierarchicalBlInvoiceSelector
+                    bls={invoiceableBls}
+                    loading={loadingBls}
+                    error={
+                      isLoadError
+                        ? 'Erreur lors du chargement des bons de livraison facturables.'
+                        : null
+                    }
+                    onRetry={() => void refetchBls()}
+                    selection={selection}
+                    onSelectionChange={handleSelectionChange}
+                    expandedBlIds={expandedBlIds}
+                    onToggleExpand={handleToggleExpand}
+                    onExpandAll={handleExpandAll}
+                    onCollapseAll={handleCollapseAll}
+                    estimate={estimate}
+                    showCustomerColumn={false}
+                    emptyMessage="Aucun bon de livraison non-facturé pour ce client dans la période sélectionnée."
+                  />
+                )}
               </div>
             </div>
 
-            {/* Right Column: Invoice properties & calculations (5 cols) */}
-            <div className="lg:col-span-5 space-y-6 border-l border-sand-100 pl-6">
+            <div className="lg:col-span-4 space-y-5 lg:border-l lg:border-sand-100 lg:pl-6">
               <h3 className="font-bold text-base text-corp-blue-950 border-b border-sand-100 pb-1.5">
                 Paramètres de la Facture
               </h3>
 
-              {/* Sales site/depot selector */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-sand-500 uppercase tracking-wider">
                   Dépôt de facturation
                 </label>
-                <Select value={selectedSiteId} onValueChange={(val) => setSelectedSiteId(val || '')}>
+                <Select
+                  value={selectedSiteId}
+                  onValueChange={(val) => setSelectedSiteIdOverride(val || '')}
+                >
                   <SelectTrigger className="border-sand-200 rounded-xl bg-white text-xs w-full">
                     <SelectValue placeholder="Choisir le dépôt">
-                      {selectedSiteId && sites ? (() => {
-                        const s = sites.find((s) => s.id.toString() === selectedSiteId);
-                        return s ? `${s.gov} - ${s.address}` : undefined;
-                      })() : undefined}
+                      {selectedSiteId && sites
+                        ? (() => {
+                            const s = sites.find((site) => site.id.toString() === selectedSiteId);
+                            return s ? `${s.gov} - ${s.address}` : undefined;
+                          })()
+                        : undefined}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -590,18 +584,24 @@ export function CustomerSingleBatchConversionModal({
                 </Select>
               </div>
 
-              {/* Stamp tax dropdown */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-sand-500 uppercase tracking-wider">
                   Timbre Fiscal
                 </label>
-                <Select value={stampTaxId} onValueChange={(val) => setStampTaxId(val || '')}>
+                <Select
+                  value={stampTaxId}
+                  onValueChange={(val) => setStampTaxIdOverride(val || '')}
+                >
                   <SelectTrigger className="border-sand-200 rounded-xl bg-white text-xs w-full">
                     <SelectValue placeholder="Aucun">
-                      {stampTaxId && stampTaxes ? (() => {
-                        const t = stampTaxes.find((t) => t.id.toString() === stampTaxId);
-                        return t ? `${t.name} (${parseFloat(t.value || '0')?.toFixed(3)} DT)` : undefined;
-                      })() : undefined}
+                      {stampTaxId && stampTaxes
+                        ? (() => {
+                            const t = stampTaxes.find((tax) => tax.id.toString() === stampTaxId);
+                            return t
+                              ? `${t.name} (${parseFloat(t.value || '0')?.toFixed(3)} DT)`
+                              : undefined;
+                          })()
+                        : undefined}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -614,56 +614,19 @@ export function CustomerSingleBatchConversionModal({
                 </Select>
               </div>
 
-              {/* NOTE: Withholding tax RS dropdown has been removed per requirements. */}
-
-              {/* Notes observations */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">Observations</label>
+                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">
+                  Observations
+                </label>
                 <Input
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="border-sand-200 rounded-xl text-xs"
+                  className="border-sand-200 rounded-xl text-xs bg-white"
                   placeholder="Observations imprimées sur la facture"
                 />
               </div>
 
-              {/* Calculations summary panel */}
-              <Card className="rounded-[20px] border-sand-200 shadow-xs bg-white p-5 space-y-3 font-mono text-xs">
-                <h4 className="font-bold text-sm text-corp-blue-950 border-b border-sand-50 pb-1.5">
-                  Synthèse Financière
-                </h4>
-                <div className="space-y-2 text-sand-600">
-                  <div className="flex justify-between">
-                    <span>Sous-total HT:</span>
-                    <span>{netHtSum.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT</span>
-                  </div>
-                  {discountSum > 0 && (
-                    <div className="flex justify-between text-rose-600">
-                      <span>Remise BLs:</span>
-                      <span>-{discountSum.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>TVA Cumulative:</span>
-                    <span>{taxSum.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT</span>
-                  </div>
-                  {stampAmount > 0 && (
-                    <div className="flex justify-between text-sand-700">
-                      <span>Timbre Fiscal:</span>
-                      <span>+{stampAmount.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT</span>
-                    </div>
-                  )}
-                  {/* NOTE: Retenue Source calculation line was removed here since RS option was removed. */}
-                  <Separator className="bg-sand-100 my-1" />
-                  <div className="flex justify-between items-center text-corp-blue-950 text-sm pt-1">
-                    <span className="font-bold">Net à Payer (TTC):</span>
-                    <span className="text-base font-bold font-mono text-corp-blue-800">
-                      {finalNetPayable.toLocaleString('fr-FR', { minimumFractionDigits: 3 })}
-                      {' '}DT
-                    </span>
-                  </div>
-                </div>
-              </Card>
+              <HierarchicalInvoiceSummaryCard estimate={estimate} />
             </div>
           </div>
 
@@ -679,11 +642,13 @@ export function CustomerSingleBatchConversionModal({
             </Button>
             <Button
               type="submit"
-              disabled={submitting || selectedBlIds.length === 0}
+              disabled={!canSubmit}
               onClick={handleConvert}
-              className="bg-corp-blue-950 hover:bg-corp-blue-900 text-white shadow-md min-w-[150px] text-xs font-bold"
+              className="bg-corp-blue-950 hover:bg-corp-blue-900 text-white shadow-md min-w-[180px] text-xs font-bold"
             >
-              {submitting ? 'Génération...' : `Générer Facture (${selectedBlIds.length} BL)`}
+              {submitting
+                ? 'Génération...'
+                : `Générer Facture (${estimate.selectedBlCount} BL · ${estimate.selectedLineCount} ligne${estimate.selectedLineCount > 1 ? 's' : ''})`}
             </Button>
           </div>
         </motion.div>
@@ -691,4 +656,3 @@ export function CustomerSingleBatchConversionModal({
     </AnimatePresence>
   );
 }
-

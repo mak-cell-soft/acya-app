@@ -84,6 +84,9 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
     public LineType line_type { get; set; } = LineType.Merchandise;
     public int? transporter_id { get; set; }
     public string? transporter_name { get; set; }
+    public int? document_merchandise_id { get; set; }
+    public decimal quantity_invoiced { get; set; }
+    public decimal quantity_remaining_to_invoice { get; set; }
 
     public MerchandiseDto() { }
     public MerchandiseDto(Merchandise entity)
@@ -135,6 +138,9 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
       }
 
       documentid = line.DocumentId;
+      document_merchandise_id = line.Id;
+      quantity_invoiced = line.QuantityInvoiced;
+      quantity_remaining_to_invoice = line.QuantityRemainingToInvoice;
       line_type = line.Type;
       transporter_id = line.TransporterId;
       transporter_name = line.Transporter?.FullName;

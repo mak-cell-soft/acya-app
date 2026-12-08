@@ -53,7 +53,7 @@ import {
   useDeleteDocument
 } from '@/hooks/use-documents';
 import { useAppVariables } from '@/hooks/use-app-variables';
-import { DocumentTypes, DocStatus, Document } from '@/types/document';
+import { DocumentTypes, DocStatus, InvoicingStatus, Document } from '@/types/document';
 import { DocumentDetailDrawer } from '@/components/sales/document-detail-drawer';
 import { PaymentModal } from '@/components/sales/payment-modal';
 import {
@@ -847,12 +847,20 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                             (c.type === DocumentTypes.customerInvoice ||
                               (c.childdocument?.type === DocumentTypes.customerInvoice && !c.childdocument?.isdeleted))
                         );
-                        const isBlInvoiced = Boolean(
-                          item.payment_summary?.linked_invoice ||
-                            item.isinvoiced ||
-                            hasActiveParentInvoice ||
-                            hasActiveChildInvoice
-                        );
+                        const isBlPartiallyInvoiced =
+                          item.type === DocumentTypes.customerDeliveryNote &&
+                          item.invoicing_status === InvoicingStatus.PartiallyInvoiced;
+                        const isBlFullyInvoiced =
+                          item.type === DocumentTypes.customerDeliveryNote &&
+                          (item.invoicing_status === InvoicingStatus.FullyInvoiced ||
+                            Boolean(item.isinvoiced) ||
+                            (!isBlPartiallyInvoiced &&
+                              Boolean(
+                                item.payment_summary?.linked_invoice ||
+                                  hasActiveParentInvoice ||
+                                  hasActiveChildInvoice
+                              )));
+                        const isBlInvoiced = Boolean(isBlFullyInvoiced || isBlPartiallyInvoiced);
                         const paymentDisplay = resolveDocumentPaymentDisplay(item);
                         const linkedInvoice = paymentDisplay.linkedInvoice;
                         const isFullyPaid = paymentDisplay.status === 'PAID' || paymentDisplay.remaining <= 0.005;
@@ -971,14 +979,23 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                             {activeTab === 'bl' && (
                               <td className="px-4 py-4 text-center" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex items-center justify-center">
-                                  {isBlInvoiced ? (
+                                  {isBlFullyInvoiced ? (
                                     <Badge
                                       variant="outline"
                                       className="rounded-full bg-emerald-50 text-emerald-800 border-emerald-200 gap-1 pl-2 pr-2.5 py-0.5 text-[9px] font-bold"
-                                      title="Déjà Facturé"
+                                      title="Entièrement facturé"
                                     >
                                       <Lock className="w-3 h-3 text-emerald-600" />
                                       Facturé
+                                    </Badge>
+                                  ) : isBlPartiallyInvoiced ? (
+                                    <Badge
+                                      variant="outline"
+                                      className="rounded-full bg-sky-50 text-sky-800 border-sky-200 gap-1 pl-2 pr-2.5 py-0.5 text-[9px] font-bold"
+                                      title="Partiellement facturé — solde encore facturable"
+                                    >
+                                      <LockOpen className="w-3 h-3 text-sky-600" />
+                                      Partiel
                                     </Badge>
                                   ) : (
                                     <Badge
@@ -1217,11 +1234,11 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                                             onClick={() => handleConvert(item, 'invoice')}
                                             className={cn(
                                               "gap-2 font-semibold cursor-pointer",
-                                              isBlInvoiced || !isOwner ? "text-sand-450 cursor-not-allowed" : "text-corp-blue-850"
+                                              isBlFullyInvoiced || !isOwner ? "text-sand-450 cursor-not-allowed" : "text-corp-blue-850"
                                             )}
-                                            disabled={isBlInvoiced || !isOwner}
+                                            disabled={isBlFullyInvoiced || !isOwner}
                                           >
-                                            {isBlInvoiced ? (
+                                            {isBlFullyInvoiced ? (
                                               <>
                                                 <Lock className="w-4 h-4 text-sand-400" />
                                                 Déjà Facturé
@@ -1230,6 +1247,11 @@ export default function SalesPage({ defaultTab = 'bl' }: { defaultTab?: string }
                                               <>
                                                 <Lock className="w-4 h-4 text-sand-400" />
                                                 Non Autorisé
+                                              </>
+                                            ) : isBlPartiallyInvoiced ? (
+                                              <>
+                                                <ArrowRight className="w-4 h-4 text-sky-700" />
+                                                Facturer le solde
                                               </>
                                             ) : (
                                               <>

@@ -1,4 +1,5 @@
 using ms.webapp.api.acya.common;
+using ms.webapp.api.acya.core.Entities.DTOs;
 
 namespace ms.webapp.api.acya.core.Interfaces
 {
@@ -84,6 +85,21 @@ namespace ms.webapp.api.acya.core.Interfaces
 
         Task<BlEligibilityEvaluationResult> EvaluateBlLinesEligibilityAsync(
             IReadOnlyCollection<int> blIds,
+            CancellationToken cancellationToken = default);
+
+        Task<List<InvoiceableBlDto>> GetInvoiceableBlsAsync(
+            InvoiceableBlQueryDto query,
+            CancellationToken cancellationToken = default);
+
+        Task<InvoiceCreationResultDto> CreateCustomerInvoiceFromBlsAsync(
+            GenerateInvoiceDto genDto,
+            int? authenticatedUserId,
+            Func<decimal, DateTime?, Task<(bool Exceeds, decimal CurrentTotal, decimal Ceiling, string Message)>>? dailyCeilingChecker = null,
+            CancellationToken cancellationToken = default);
+
+        Task<InvoiceReversalResultDto> ReverseInvoiceAllocationsAsync(
+            int invoiceDocumentId,
+            bool blockIfActivePaymentsExist = true,
             CancellationToken cancellationToken = default);
 
         CalculatedInvoiceSummary CalculateInvoice(

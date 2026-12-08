@@ -1,5 +1,12 @@
 import api from '@/lib/axios';
-import { PurchaseSearchFilter, PagedResult, Document } from '@/types/document';
+import {
+  PurchaseSearchFilter,
+  PagedResult,
+  Document,
+  InvoiceableBl,
+  InvoiceableBlQuery,
+  GenerateInvoicePayload,
+} from '@/types/document';
 
 export const documentService = {
   add: async (model: any) => {
@@ -34,8 +41,15 @@ export const documentService = {
     return response.data;
   },
 
-  createInvoice: async (model: any) => {
+  createInvoice: async (model: GenerateInvoicePayload | Record<string, unknown>) => {
     const response = await api.post('/Document/createinvoice', model);
+    return response.data;
+  },
+
+  getInvoiceableBls: async (params: InvoiceableBlQuery): Promise<InvoiceableBl[]> => {
+    const response = await api.get<InvoiceableBl[]>('/Document/invoiceable-bls', {
+      params,
+    });
     return response.data;
   },
 

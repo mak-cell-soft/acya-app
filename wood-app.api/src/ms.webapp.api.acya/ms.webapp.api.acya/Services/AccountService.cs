@@ -260,26 +260,145 @@ namespace ms.webapp.api.acya.api.Services
 
             return result;
         }
+        public async Task SyncBlLedgerRemainderAsync(Document blDocument)
+        {
+            if (blDocument == null || blDocument.Type != DocumentTypes.customerDeliveryNote || (blDocument.CounterPartId ?? 0) <= 0)
+            {
+                return;
+            }
+
+            if (blDocument.IsDeleted)
+            {
+                await DeleteLedgerEntryAsync(blDocument.Id, DocumentTypes.customerDeliveryNote.ToString());
+                return;
+            }
+
+            // Revision 1.5 §7.2: Compute BL_Uninvoiced_Gross_TTC strictly from active same-customer allocations.
+            // NEVER subtract TotalCreditNotes here — credit notes post their own standalone Credit entries.
+            var activeAllocs = await _context.InvoiceBlLineAllocations
+                .AsNoTracking()
+                .Include(a => a.InvoiceDocument)
+                .Where(a => a.SourceBlDocumentId == blDocument.Id && !a.IsDeleted)
+                .ToListAsync();
+
+            decimal uninvoicedGrossTtc;
+            if (activeAllocs.Count > 0)
+            {
+                decimal sameCustomerInvoicedTtc = activeAllocs
+                    .Where(a => a.InvoiceDocument != null
+                        && !a.InvoiceDocument.IsDeleted
+                        && a.InvoiceDocument.CounterPartId == blDocument.CounterPartId)
+                    .Sum(a => a.InvoicedTtc);
+
+                uninvoicedGrossTtc = Math.Max(
+                    0m,
+                    Math.Round((decimal)blDocument.TotalCostNetTTCDoc - sameCustomerInvoicedTtc, 3, MidpointRounding.AwayFromZero));
+            }
+            else if (blDocument.IsInvoiced)
+            {
+                // Pre-Phase C legacy invoiced BL (0 allocation rows): remove ledger entry ONLY if linked
+                // to an active same-customer invoice (preserving cross-customer BL debits on original customer).
+                bool hasSameCustomerActiveInvoice = await _context.DocumentDocumentRelationships
+                    .AsNoTracking()
+                    .AnyAsync(r =>
+                        (r.ChildDocumentId == blDocument.Id
+                            && r.ParentDocument != null
+                            && r.ParentDocument.Type == DocumentTypes.customerInvoice
+                            && !r.ParentDocument.IsDeleted
+                            && r.ParentDocument.CounterPartId == blDocument.CounterPartId)
+                        || (r.ParentDocumentId == blDocument.Id
+                            && r.ChildDocument != null
+                            && r.ChildDocument.Type == DocumentTypes.customerInvoice
+                            && !r.ChildDocument.IsDeleted
+                            && r.ChildDocument.CounterPartId == blDocument.CounterPartId));
+
+                uninvoicedGrossTtc = hasSameCustomerActiveInvoice
+                    ? 0m
+                    : Math.Round((decimal)blDocument.TotalCostNetTTCDoc, 3, MidpointRounding.AwayFromZero);
+            }
+            else
+            {
+                uninvoicedGrossTtc = Math.Round((decimal)blDocument.TotalCostNetTTCDoc, 3, MidpointRounding.AwayFromZero);
+            }
+
+            string blType = DocumentTypes.customerDeliveryNote.ToString();
+            if (uninvoicedGrossTtc <= 0.005m)
+            {
+                await DeleteLedgerEntryAsync(blDocument.Id, blType);
+                return;
+            }
+
+            decimal exchangeRate = blDocument.ExchangeRate > 0 ? (decimal)blDocument.ExchangeRate : 1.0m;
+            decimal ledgerDebit = Math.Round(uninvoicedGrossTtc * exchangeRate, 3, MidpointRounding.AwayFromZero);
+            string description = uninvoicedGrossTtc < Math.Round((decimal)blDocument.TotalCostNetTTCDoc, 3, MidpointRounding.AwayFromZero) - 0.005m
+                ? $"Solde BL non facturé - document {blDocument.DocNumber}"
+                : $"Mouvement - document {blDocument.DocNumber}";
+
+            await AddLedgerEntryAsync(
+                blDocument.CounterPartId!.Value,
+                blType,
+                ledgerDebit,
+                blDocument.Id,
+                description,
+                isSupplierSide: false,
+                transactionDate: blDocument.CreationDate);
+        }
+
         public async Task SyncLedgerForInvoiceAsync(Document invoice)
         {
             if (invoice == null || (invoice.CounterPartId ?? 0) <= 0) return;
 
             bool isSupplier = invoice.Type == DocumentTypes.supplierInvoice || invoice.Type == DocumentTypes.supplierReceipt;
 
-            // 1. For invoices generated from receipts/delivery-notes,
-            //    remove the child documents' ledger entries (they are now superseded by the invoice).
-            var children = await _context.Documents
-                .Where(d => _context.DocumentDocumentRelationships
-                    .Where(r => r.ParentDocumentId == invoice.Id)
-                    .Select(r => r.ChildDocumentId)
-                    .Contains(d.Id))
+            // 1. Resolve linked source documents in BOTH relationship directions (canonical Parent=Invoice, Child=BL
+            //    and legacy Parent=BL, Child=Invoice) plus any active allocation rows.
+            var relChildIds = await _context.DocumentDocumentRelationships
+                .AsNoTracking()
+                .Where(r => r.ParentDocumentId == invoice.Id)
+                .Select(r => r.ChildDocumentId)
                 .ToListAsync();
+
+            var relParentBlIds = await _context.DocumentDocumentRelationships
+                .AsNoTracking()
+                .Where(r => r.ChildDocumentId == invoice.Id
+                    && r.ParentDocument != null
+                    && (r.ParentDocument.Type == DocumentTypes.customerDeliveryNote || r.ParentDocument.Type == DocumentTypes.supplierReceipt))
+                .Select(r => r.ParentDocumentId)
+                .ToListAsync();
+
+            var allocBlIds = await _context.InvoiceBlLineAllocations
+                .AsNoTracking()
+                .Where(a => a.InvoiceDocumentId == invoice.Id && !a.IsDeleted)
+                .Select(a => a.SourceBlDocumentId)
+                .Distinct()
+                .ToListAsync();
+
+            var allSourceIds = relChildIds
+                .Concat(relParentBlIds)
+                .Concat(allocBlIds)
+                .Distinct()
+                .ToList();
+
+            var children = allSourceIds.Count > 0
+                ? await _context.Documents
+                    .Where(d => allSourceIds.Contains(d.Id))
+                    .ToListAsync()
+                : new List<Document>();
 
             foreach (var child in children)
             {
-                // Only delete the receipt/BL ledger entry if the child BL belongs to the same counterpart as the invoice.
-                // If the child BL belongs to a different counterpart (e.g. multi-customer batch invoice), keep it on its original customer's ledger.
-                if (child.CounterPartId == invoice.CounterPartId)
+                // Preserve cross-customer BL ledger debits on their original customers' accounts.
+                if (child.CounterPartId != invoice.CounterPartId)
+                {
+                    continue;
+                }
+
+                if (child.Type == DocumentTypes.customerDeliveryNote)
+                {
+                    // Update BL ledger entry to BL_Uninvoiced_Gross_TTC (delete only if <= 0.005 DT).
+                    await SyncBlLedgerRemainderAsync(child);
+                }
+                else
                 {
                     await DeleteLedgerEntryAsync(child.Id, child.Type.ToString()!);
                 }
@@ -291,10 +410,11 @@ namespace ms.webapp.api.acya.api.Services
                 : $"Facture - document {invoice.DocNumber}";
 
             // 3. Add a SINGLE ledger entry for the invoice itself
+            decimal exchangeRate = invoice.ExchangeRate > 0 ? (decimal)invoice.ExchangeRate : 1.0m;
             await AddLedgerEntryAsync(
                 invoice.CounterPartId ?? 0,
                 invoice.Type.ToString()!,
-                (decimal)invoice.TotalCostNetTTCDoc * (decimal)(invoice.ExchangeRate),
+                Math.Round((decimal)invoice.TotalCostNetTTCDoc * exchangeRate, 3, MidpointRounding.AwayFromZero),
                 invoice.Id,
                 description,
                 isSupplier,
@@ -306,7 +426,24 @@ namespace ms.webapp.api.acya.api.Services
             _context.AccountLedgers.RemoveRange(_context.AccountLedgers);
             await _context.SaveChangesAsync();
 
-            // 2. Re-sync all Documents
+            // 2. Preload active allocations & invoice relationships for accurate BL_Uninvoiced_Gross_TTC
+            var activeAllocations = await _context.InvoiceBlLineAllocations
+                .AsNoTracking()
+                .Include(a => a.InvoiceDocument)
+                .Where(a => !a.IsDeleted)
+                .ToListAsync();
+
+            var allocsByBlId = activeAllocations
+                .GroupBy(a => a.SourceBlDocumentId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var docRelationships = await _context.DocumentDocumentRelationships
+                .AsNoTracking()
+                .Include(r => r.ParentDocument)
+                .Include(r => r.ChildDocument)
+                .ToListAsync();
+
+            // 3. Re-sync all non-deleted Documents
             var documents = await _context.Documents
                 .Where(d => d.IsDeleted == false)
                 .Include(d => d.HoldingTaxes)
@@ -316,22 +453,62 @@ namespace ms.webapp.api.acya.api.Services
             {
                 if (doc.Type == DocumentTypes.customerInvoice || doc.Type == DocumentTypes.customerDeliveryNote || 
                     doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.supplierReceipt ||
-                    doc.Type == DocumentTypes.customerInvoiceReturn || doc.Type == DocumentTypes.supplierInvoiceReturn)
+                    doc.Type == DocumentTypes.customerInvoiceReturn || doc.Type == DocumentTypes.supplierInvoiceReturn ||
+                    doc.Type == DocumentTypes.supplierMerchandiseReturn)
                 {
-                    // Skip receipts/delivery notes that are already invoiced, 
-                    // as they will be covered by the invoice entry itself.
-                    if ((doc.Type == DocumentTypes.supplierReceipt || doc.Type == DocumentTypes.customerDeliveryNote) && doc.IsInvoiced)
+                    if (doc.Type == DocumentTypes.supplierReceipt && doc.IsInvoiced)
                     {
                         continue;
                     }
 
+                    decimal docAmount = Math.Round((decimal)doc.TotalCostNetTTCDoc, 3, MidpointRounding.AwayFromZero);
+
+                    if (doc.Type == DocumentTypes.customerDeliveryNote)
+                    {
+                        if (allocsByBlId.TryGetValue(doc.Id, out var blAllocs) && blAllocs.Count > 0)
+                        {
+                            decimal sameCustInvoiced = blAllocs
+                                .Where(a => a.InvoiceDocument != null
+                                    && !a.InvoiceDocument.IsDeleted
+                                    && a.InvoiceDocument.CounterPartId == doc.CounterPartId)
+                                .Sum(a => a.InvoicedTtc);
+
+                            docAmount = Math.Max(0m, Math.Round(docAmount - sameCustInvoiced, 3, MidpointRounding.AwayFromZero));
+                        }
+                        else if (doc.IsInvoiced)
+                        {
+                            // Legacy pre-Phase C invoiced BL: suppress debit ONLY if linked to a same-customer active invoice.
+                            bool hasSameCustomerActiveInvoice = docRelationships.Any(r =>
+                                (r.ChildDocumentId == doc.Id
+                                    && r.ParentDocument != null
+                                    && r.ParentDocument.Type == DocumentTypes.customerInvoice
+                                    && !r.ParentDocument.IsDeleted
+                                    && r.ParentDocument.CounterPartId == doc.CounterPartId)
+                                || (r.ParentDocumentId == doc.Id
+                                    && r.ChildDocument != null
+                                    && r.ChildDocument.Type == DocumentTypes.customerInvoice
+                                    && !r.ChildDocument.IsDeleted
+                                    && r.ChildDocument.CounterPartId == doc.CounterPartId));
+
+                            if (hasSameCustomerActiveInvoice)
+                            {
+                                continue;
+                            }
+                        }
+
+                        if (docAmount <= 0.005m)
+                        {
+                            continue;
+                        }
+                    }
+
                     bool isSupplier = doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.supplierReceipt || doc.Type == DocumentTypes.supplierInvoiceReturn || doc.Type == DocumentTypes.supplierMerchandiseReturn;
-                    
-                    // Add document entry
+                    decimal exchangeRate = doc.ExchangeRate > 0 ? (decimal)doc.ExchangeRate : 1.0m;
+
                     await AddLedgerEntryAsync(
                         doc.CounterPartId ?? 0, 
                         doc.Type.ToString()!, 
-                        Math.Round((decimal)doc.TotalCostNetTTCDoc * (decimal)(doc.ExchangeRate), 3, MidpointRounding.AwayFromZero), 
+                        Math.Round(docAmount * exchangeRate, 3, MidpointRounding.AwayFromZero), 
                         doc.Id, 
                         $"Mouvement - document {doc.DocNumber}",
                         isSupplier,
@@ -343,7 +520,7 @@ namespace ms.webapp.api.acya.api.Services
                         await AddLedgerEntryAsync(
                             doc.CounterPartId ?? 0,
                             "RS",
-                            Math.Round((decimal)doc.HoldingTaxes.TaxValue * (decimal)(doc.ExchangeRate), 3, MidpointRounding.AwayFromZero),
+                            Math.Round((decimal)doc.HoldingTaxes.TaxValue * exchangeRate, 3, MidpointRounding.AwayFromZero),
                             doc.HoldingTaxes.Id,
                             $"Retenue à la source ({doc.HoldingTaxes.TaxPercentage}%) - document {doc.DocNumber}",
                             isSupplier,
@@ -353,10 +530,11 @@ namespace ms.webapp.api.acya.api.Services
                 }
             }
 
-            // 3. Re-sync all Payments
+            // 4. Re-sync all Payments (preserving bounced PAYMENT_REJECTED reversals)
             var payments = await _context.Payments
                 .Where(p => p.IsDeleted == false)
                 .Include(p => p.Document)
+                .Include(p => p.PaymentInstrument)
                 .ToListAsync();
 
             foreach (var payment in payments)
@@ -370,19 +548,36 @@ namespace ms.webapp.api.acya.api.Services
                 }
                 else
                 {
-                    // If no document, check the counterpart type
                     var cp = await _context.CounterParts.FindAsync(payment.CustomerId);
                     isSupplier = cp?.Type == CounterPartType.Supplier;
                 }
 
+                decimal amountTnd = Math.Round((decimal)(payment.Amount ?? 0) * payment.ExchangeRate, 3, MidpointRounding.AwayFromZero);
+
                 await AddLedgerEntryAsync(
                     payment.CustomerId,
                     "Payment",
-                    Math.Round((decimal)(payment.Amount ?? 0) * payment.ExchangeRate, 3, MidpointRounding.AwayFromZero),
+                    amountTnd,
                     payment.Id,
                     $"Paiement ({payment.PaymentMethod}) - document {payment.Document?.DocNumber ?? payment.Reference}",
                     isSupplier,
                     payment.PaymentDate);
+
+                // Preserve bounced instrument accounting (re-create PAYMENT_REJECTED reversal)
+                bool isBounced = payment.PaymentInstrument != null
+                    && string.Equals(payment.PaymentInstrument.BankSettlementStatus, "BOUNCED", StringComparison.OrdinalIgnoreCase);
+
+                if (isBounced)
+                {
+                    await AddLedgerEntryAsync(
+                        payment.CustomerId,
+                        "Adjustment",
+                        isSupplier ? -Math.Abs(amountTnd) : Math.Abs(amountTnd),
+                        payment.Id,
+                        $"Impayé / Rejet ({payment.PaymentMethod}) - {payment.Document?.DocNumber ?? payment.Reference}",
+                        isSupplier,
+                        payment.PaymentInstrument!.UpdatedAt);
+                }
             }
 
             // Note: Balances should be updated by the caller (e.g. controller) calling BalanceService.RefreshAllBalancesAsync()
