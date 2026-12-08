@@ -96,14 +96,22 @@ BEGIN
                 ADD COLUMN IF NOT EXISTS quantity_invoiced numeric(19,4) NOT NULL DEFAULT 0;
         ', r.schema_name);
 
-        -- 5. Idempotent guarded backfill for pre-Phase C invoiced customer BLs (type = 5)
+        -- 5. Idempotent guarded backfill for genuinely pre-Phase C invoiced customer BLs (type = 5).
+        --    Excludes any BL that already participates in active Phase C line allocations so re-running
+        --    v0.48 after Phase C deployment NEVER overwrites quantity_invoiced on excluded non-invoiceable lines (F5-01).
         EXECUTE format('
-            UPDATE %I.tbl_document
+            UPDATE %I.tbl_document d
             SET invoicing_status = 2
-            WHERE isinvoiced = TRUE
-              AND invoicing_status = 0
-              AND type = 5;
-        ', r.schema_name);
+            WHERE d.isinvoiced = TRUE
+              AND d.invoicing_status = 0
+              AND d.type = 5
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM %I.tbl_invoice_bl_line_allocation a
+                  WHERE a.source_bl_document_id = d.id
+                    AND a.is_deleted = false
+              );
+        ', r.schema_name, r.schema_name);
         GET DIAGNOSTICS v_backfilled_docs = ROW_COUNT;
 
         EXECUTE format('
@@ -113,8 +121,15 @@ BEGIN
             WHERE dm.documentid = d.id
               AND d.isinvoiced = TRUE
               AND d.type = 5
-              AND dm.quantity_invoiced = 0;
-        ', r.schema_name, r.schema_name);
+              AND dm.quantity > 0
+              AND dm.quantity_invoiced = 0
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM %I.tbl_invoice_bl_line_allocation a
+                  WHERE a.source_bl_document_id = d.id
+                    AND a.is_deleted = false
+              );
+        ', r.schema_name, r.schema_name, r.schema_name);
         GET DIAGNOSTICS v_backfilled_lines = ROW_COUNT;
 
         RAISE NOTICE '[v0.48] Schema=% | APPLIED (backfilled_bl_docs=%, backfilled_bl_lines=%)',

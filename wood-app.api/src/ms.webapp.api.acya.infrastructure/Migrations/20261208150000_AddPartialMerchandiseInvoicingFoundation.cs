@@ -80,12 +80,18 @@ BEGIN
         ', v_schema);
 
         EXECUTE format('
-            UPDATE %I.tbl_document
+            UPDATE %I.tbl_document d
             SET invoicing_status = 2
-            WHERE isinvoiced = TRUE
-              AND invoicing_status = 0
-              AND type = 5;
-        ', v_schema);
+            WHERE d.isinvoiced = TRUE
+              AND d.invoicing_status = 0
+              AND d.type = 5
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM %I.tbl_invoice_bl_line_allocation a
+                  WHERE a.source_bl_document_id = d.id
+                    AND a.is_deleted = false
+              );
+        ', v_schema, v_schema);
 
         EXECUTE format('
             UPDATE %I.tbl_document_merchandise dm
@@ -94,8 +100,15 @@ BEGIN
             WHERE dm.documentid = d.id
               AND d.isinvoiced = TRUE
               AND d.type = 5
-              AND dm.quantity_invoiced = 0;
-        ', v_schema, v_schema);
+              AND dm.quantity > 0
+              AND dm.quantity_invoiced = 0
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM %I.tbl_invoice_bl_line_allocation a
+                  WHERE a.source_bl_document_id = d.id
+                    AND a.is_deleted = false
+              );
+        ', v_schema, v_schema, v_schema);
     END IF;
 END $$;
 ");

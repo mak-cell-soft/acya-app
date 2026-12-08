@@ -1017,5 +1017,240 @@ namespace ms.webapp.api.acya.tests
             Assert.IsType<OkObjectResult>(res);
             Assert.True((await ctx.Documents.FindAsync(1130))!.IsInvoiced);
         }
+
+        // F5-01 Regression: Verify v0.48 SQL and EF migration parity include NOT EXISTS active allocations & quantity > 0 guard
+        [Fact]
+        public void MigrationV048_SqlAndEfMigration_ExcludeActivePhaseCAllocationsFromBackfill()
+        {
+            var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+            var sqlPath = Path.Combine(repoRoot, "db", "wood", "v0.48", "01_partial_merchandise_invoicing.sql");
+            var efPath = Path.Combine(repoRoot, "src", "ms.webapp.api.acya.infrastructure", "Migrations", "20261208150000_AddPartialMerchandiseInvoicingFoundation.cs");
+
+            Assert.True(File.Exists(sqlPath), $"Expected SQL migration at {sqlPath}");
+            Assert.True(File.Exists(efPath), $"Expected EF migration at {efPath}");
+
+            var sqlContent = File.ReadAllText(sqlPath);
+            var efContent = File.ReadAllText(efPath);
+
+            Assert.Contains("AND dm.quantity > 0", sqlContent);
+            Assert.Contains("WHERE a.source_bl_document_id = d.id", sqlContent);
+            Assert.Contains("AND a.is_deleted = false", sqlContent);
+
+            Assert.Contains("AND dm.quantity > 0", efContent);
+            Assert.Contains("WHERE a.source_bl_document_id = d.id", efContent);
+            Assert.Contains("AND a.is_deleted = false", efContent);
+        }
+
+        // F5-02 Regression: Convert endpoint on partially invoiced BL with supplierReference invoices remaining balance cleanly
+        [Fact]
+        public async Task ConvertEndpoint_PartiallyInvoicedBlWithSupplierReference_InvoicesRemainingBalanceCanonicalDirection()
+        {
+            using var ctx = CreateContext(nameof(ConvertEndpoint_PartiallyInvoicedBlWithSupplierReference_InvoicesRemainingBalanceCanonicalDirection));
+            var seed = await SeedAsync(ctx);
+            await SeedBlAsync(ctx, 1140, "BL-F502-1", seed.CustomerA.Id, DateTime.UtcNow,
+                (11401, seed.InvMerch19.Id, LineType.Merchandise, 10, 100, 0, 19, null));
+
+            var controller = CreateController(ctx);
+
+            // Step 1: Invoice 4/10 via CreateInvoice (sets SupplierReference = "BL-F502-1")
+            Assert.IsType<OkObjectResult>(await controller.CreateInvoice(
+                BuildInvoiceRequest(seed.CustomerA.Id, seed.Stamp1Dt.Id, new[] { 1140 }, new List<SelectedInvoiceLineDto>
+                {
+                    new() { source_bl_document_id = 1140, source_bl_line_id = 11401, quantity = 4m }
+                })));
+
+            // Step 2: Convert remaining 6/10 via POST /convert with supplierReference = "BL-F502-1"
+            var convRes = Assert.IsType<OkObjectResult>(await controller.Convert(1140, new DocumentDto
+            {
+                type = DocumentTypes.customerInvoice,
+                counterpart = new CounterPartDto { id = seed.CustomerA.Id },
+                sales_site = new SiteDto { id = 1 },
+                taxe = new AppVariableDto { id = seed.Stamp1Dt.Id },
+                supplierReference = "BL-F502-1",
+                updatedbyid = 1
+            }));
+
+            var invoices = await ctx.Documents
+                .Include(d => d.DocumentMerchandises)
+                .Where(d => d.Type == DocumentTypes.customerInvoice)
+                .OrderBy(d => d.Id)
+                .ToListAsync();
+            Assert.Equal(2, invoices.Count);
+            Assert.Equal(4.0, invoices[0].DocumentMerchandises.Single().Quantity, 3);
+            Assert.Equal(6.0, invoices[1].DocumentMerchandises.Single().Quantity, 3);
+
+            var bl = await ctx.Documents.Include(d => d.DocumentMerchandises).SingleAsync(d => d.Id == 1140);
+            Assert.Equal(InvoicingStatus.FullyInvoiced, bl.InvoicingStatus);
+            Assert.True(bl.IsInvoiced);
+            Assert.Equal(10m, bl.DocumentMerchandises.Single().QuantityInvoiced);
+
+            // Verify canonical direction ONLY (Parent = Invoice, Child = BL); ZERO inverted Parent=BL links!
+            var rels = await ctx.DocumentDocumentRelationships.ToListAsync();
+            Assert.Equal(2, rels.Count);
+            Assert.All(rels, r =>
+            {
+                Assert.Equal(1140, r.ChildDocumentId);
+                Assert.Contains(invoices, i => i.Id == r.ParentDocumentId);
+            });
+        }
+
+        // F5-03 Regression: PUT /api/Document/{id} blocks allocated customer invoices (409) while preserving unallocated, soft-deleted, and supplier invoices
+        [Fact]
+        public async Task UpdateEndpoint_AllocatedCustomerInvoiceBlockedWith409_UnallocatedSoftDeletedAndSupplierAllowed()
+        {
+            using var ctx = CreateContext(nameof(UpdateEndpoint_AllocatedCustomerInvoiceBlockedWith409_UnallocatedSoftDeletedAndSupplierAllowed));
+            var seed = await SeedAsync(ctx);
+            await SeedBlAsync(ctx, 1150, "BL-F503-1", seed.CustomerA.Id, DateTime.UtcNow,
+                (11501, seed.InvMerch19.Id, LineType.Merchandise, 10, 100, 0, 19, null));
+
+            var controller = CreateController(ctx);
+            Assert.IsType<OkObjectResult>(await controller.CreateInvoice(
+                BuildInvoiceRequest(seed.CustomerA.Id, seed.Stamp1Dt.Id, new[] { 1150 }, new List<SelectedInvoiceLineDto>
+                {
+                    new() { source_bl_document_id = 1150, source_bl_line_id = 11501, quantity = 5m }
+                })));
+
+            var allocInvoice = await ctx.Documents.SingleAsync(d => d.Type == DocumentTypes.customerInvoice);
+
+            // 1. Customer invoice WITH active allocations -> HTTP 409 INVOICE_ALLOCATED_FROM_BL_IMMUTABLE
+            var blockedRes = await controller.Update(allocInvoice.Id, new DocumentDto
+            {
+                id = allocInvoice.Id,
+                type = DocumentTypes.customerInvoice,
+                counterpart = new CounterPartDto { id = seed.CustomerA.Id },
+                sales_site = new SiteDto { id = 1 },
+                updatedbyid = 1,
+                merchandises = new[]
+                {
+                    new MerchandiseDto { id = seed.InvMerch19.Id, line_type = LineType.Merchandise, quantity = 5, unit_price_ht = 100, cost_ht = 500, cost_net_ht = 500, tva_value = 95, cost_ttc = 595 }
+                }
+            });
+            var conflict = Assert.IsType<ConflictObjectResult>(blockedRes);
+            Assert.Contains("INVOICE_ALLOCATED_FROM_BL_IMMUTABLE", conflict.Value!.ToString());
+
+            // 2. Even with only soft-deleted allocation rows, FK ON DELETE RESTRICT still references invoice lines -> blocked cleanly with 409
+            var allocRow = await ctx.InvoiceBlLineAllocations.SingleAsync(a => a.InvoiceDocumentId == allocInvoice.Id);
+            allocRow.IsDeleted = true;
+            await ctx.SaveChangesAsync();
+
+            var softDeletedBlocked = await controller.Update(allocInvoice.Id, new DocumentDto
+            {
+                id = allocInvoice.Id,
+                type = DocumentTypes.customerInvoice,
+                counterpart = new CounterPartDto { id = seed.CustomerA.Id },
+                sales_site = new SiteDto { id = 1 },
+                updatedbyid = 1,
+                total_ht_net_doc = 500,
+                total_tva_doc = 95,
+                total_net_ttc = 596,
+                merchandises = new[]
+                {
+                    new MerchandiseDto { id = seed.InvMerch19.Id, line_type = LineType.Merchandise, quantity = 5, unit_price_ht = 100, cost_ht = 500, cost_net_ht = 500, tva_value = 95, cost_ttc = 595 }
+                }
+            });
+            var softConflict = Assert.IsType<ConflictObjectResult>(softDeletedBlocked);
+            Assert.Contains("INVOICE_ALLOCATED_FROM_BL_IMMUTABLE", softConflict.Value!.ToString());
+
+            // 3. Direct customer invoice without allocations -> allowed
+            var directInv = new Document
+            {
+                Id = 3100,
+                Type = DocumentTypes.customerInvoice,
+                DocNumber = "FC-DIRECT-1",
+                CounterPartId = seed.CustomerA.Id,
+                SalesSiteId = 1,
+                UpdatedById = 1,
+                CreationDate = DateTime.UtcNow,
+                UpdateDate = DateTime.UtcNow,
+                DocStatus = DocStatus.Validated,
+                Isservice = true,
+                TotalCostHTNetDoc = 100,
+                TotalCostTvaDoc = 19,
+                TotalCostNetTTCDoc = 119
+            };
+            ctx.Documents.Add(directInv);
+            await ctx.SaveChangesAsync();
+
+            var directUpd = await controller.Update(3100, new DocumentDto
+            {
+                id = 3100,
+                type = DocumentTypes.customerInvoice,
+                counterpart = new CounterPartDto { id = seed.CustomerA.Id },
+                sales_site = new SiteDto { id = 1 },
+                updatedbyid = 1,
+                isservice = true,
+                total_ht_net_doc = 100,
+                total_tva_doc = 19,
+                total_net_ttc = 119,
+                merchandises = new[]
+                {
+                    new MerchandiseDto { id = seed.InvMerch19.Id, line_type = LineType.Merchandise, quantity = 1, unit_price_ht = 100, cost_ht = 100, cost_net_ht = 100, tva_value = 19, cost_ttc = 119 }
+                }
+            });
+            Assert.IsType<OkObjectResult>(directUpd);
+
+            // 4. Supplier invoice -> unaffected
+            var supInv = new Document
+            {
+                Id = 3101,
+                Type = DocumentTypes.supplierInvoice,
+                DocNumber = "FF-SUP-1",
+                CounterPartId = seed.Supplier.Id,
+                SalesSiteId = 1,
+                UpdatedById = 1,
+                CreationDate = DateTime.UtcNow,
+                UpdateDate = DateTime.UtcNow,
+                DocStatus = DocStatus.Validated,
+                Isservice = true,
+                TotalCostHTNetDoc = 200,
+                TotalCostTvaDoc = 38,
+                TotalCostNetTTCDoc = 238
+            };
+            ctx.Documents.Add(supInv);
+            await ctx.SaveChangesAsync();
+
+            var supUpd = await controller.Update(3101, new DocumentDto
+            {
+                id = 3101,
+                type = DocumentTypes.supplierInvoice,
+                counterpart = new CounterPartDto { id = seed.Supplier.Id },
+                sales_site = new SiteDto { id = 1 },
+                updatedbyid = 1,
+                isservice = true,
+                total_ht_net_doc = 200,
+                total_tva_doc = 38,
+                total_net_ttc = 238,
+                merchandises = new[]
+                {
+                    new MerchandiseDto { id = seed.NonInvMerch.Id, article = new ArticleDto { id = 100, type = ArticleType.Merchandise }, line_type = LineType.Merchandise, quantity = 1, unit_price_ht = 200, cost_ht = 200, cost_net_ht = 200, tva_value = 38, cost_ttc = 238 }
+                }
+            });
+            Assert.IsType<OkObjectResult>(supUpd);
+        }
+
+        // F5-05 Regression: Failure during ledger sync or balance sync triggers atomic rollback handling (500 INVOICE_CREATION_FAILED)
+        [Fact]
+        public async Task CreateInvoice_LedgerOrBalanceSyncFailure_TriggersAtomicErrorHandling()
+        {
+            using var ctx = CreateContext(nameof(CreateInvoice_LedgerOrBalanceSyncFailure_TriggersAtomicErrorHandling));
+            var seed = await SeedAsync(ctx);
+            await SeedBlAsync(ctx, 1160, "BL-F505-1", seed.CustomerA.Id, DateTime.UtcNow,
+                (11601, seed.InvMerch19.Id, LineType.Merchandise, 5, 100, 0, 19, null));
+
+            var failingLedger = new Mock<IAccountService>();
+            failingLedger
+                .Setup(a => a.SyncLedgerForInvoiceAsync(It.IsAny<Document>()))
+                .ThrowsAsync(new InvalidOperationException("Simulated ledger failure"));
+
+            var controller = CreateController(ctx, accountService: failingLedger.Object);
+            var res = await controller.CreateInvoice(BuildInvoiceRequest(seed.CustomerA.Id, seed.Stamp1Dt.Id, new[] { 1160 }, new List<SelectedInvoiceLineDto>
+            {
+                new() { source_bl_document_id = 1160, source_bl_line_id = 11601, quantity = 5m }
+            }));
+
+            var errObj = Assert.IsAssignableFrom<ObjectResult>(res);
+            Assert.Equal(500, errObj.StatusCode);
+            Assert.Contains("INVOICE_CREATION_FAILED", errObj.Value!.ToString());
+        }
     }
 }

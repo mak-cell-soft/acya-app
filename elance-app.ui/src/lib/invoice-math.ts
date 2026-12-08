@@ -269,12 +269,12 @@ export function computeSingleLineEstimate(
   const groupDiscScaled =
     parseDecimalToScaled(Math.min(100, Math.max(0, groupedDiscountPercent || 0)), 2) ?? ZERO;
 
-  // effectiveDiscountPct = 100 - (100 - lineDisc) * (100 - groupDisc) / 100
+  // effectiveDiscountPct = Round2(100 - (100 - lineDisc) * (100 - groupDisc) / 100)
+  // Direct numerator matches C# InvoiceCalculationEngine (MidpointRounding.AwayFromZero) even on exact .5 midpoints (F5-06).
   const effectiveDiscScaled =
     groupDiscScaled > ZERO
-      ? PCT_100 -
-        divRoundHalfAwayFromZero(
-          (PCT_100 - lineDiscScaled) * (PCT_100 - groupDiscScaled),
+      ? divRoundHalfAwayFromZero(
+          PCT_100 * PCT_100 - (PCT_100 - lineDiscScaled) * (PCT_100 - groupDiscScaled),
           PCT_100
         )
       : lineDiscScaled;

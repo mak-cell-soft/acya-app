@@ -365,7 +365,7 @@ namespace ms.webapp.api.acya.tests
             var service = new InvoicingService(context);
 
             var validSql = service.BuildSchemaSafeDocumentRowLockSql("tenant_socobois");
-            Assert.Equal("SELECT id FROM \"tenant_socobois\".tbl_document WHERE id = ANY(@blIds) FOR UPDATE", validSql);
+            Assert.Equal("SELECT id FROM \"tenant_socobois\".tbl_document WHERE id = ANY(@blIds) ORDER BY id FOR UPDATE", validSql);
 
             Assert.Throws<ArgumentException>(() => service.BuildSchemaSafeDocumentRowLockSql("tenant_a; DROP TABLE tbl_document;--"));
             Assert.Throws<ArgumentException>(() => service.BuildSchemaSafeDocumentRowLockSql("TENANT_UPPER"));

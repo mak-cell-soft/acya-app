@@ -192,4 +192,49 @@ describe('invoice-math fixed-point BigInt engine', () => {
     expect(est.tvaByRate[0].ratePercent).toBe(7);
     expect(est.tvaByRate[1].ratePercent).toBe(19);
   });
+
+  it('matches C# MidpointRounding.AwayFromZero on exact .5 combined discount midpoints, zero, and 100% (F5-06)', () => {
+    const line3Pct: InvoiceableBl = {
+      ...sampleBl,
+      lines: [
+        {
+          ...sampleBl.lines[0],
+          document_merchandise_id: 3001,
+          remaining_quantity: 1,
+          unit_price_ht: 1000,
+          discount_percentage: 3,
+          tva_rate: 19,
+        },
+      ],
+    };
+
+    // Exact midpoint: 100 - (97 * 0.945) = 8.335 -> C# Round2 = 8.34%
+    const estMid1 = computeHierarchicalEstimate([line3Pct], buildDefaultBlSelection([line3Pct]), 5.5, 0);
+    expect(estMid1.lineEstimates[3001].effectiveDiscountPercent).toBe(8.34);
+    expect(millimesToNumber(estMid1.totalDiscountMillimes)).toBe(83.4);
+    expect(millimesToNumber(estMid1.netHtMillimes)).toBe(916.6);
+
+    // Exact midpoint #2: lineDisc=5%, groupDisc=5.5% -> 100 - (95 * 0.945) = 10.225 -> C# Round2 = 10.23%
+    const line5Pct: InvoiceableBl = {
+      ...line3Pct,
+      lines: [{ ...line3Pct.lines[0], document_merchandise_id: 3002, discount_percentage: 5 }],
+    };
+    const estMid2 = computeHierarchicalEstimate([line5Pct], buildDefaultBlSelection([line5Pct]), 5.5, 0);
+    expect(estMid2.lineEstimates[3002].effectiveDiscountPercent).toBe(10.23);
+
+    // Zero discount
+    const line0Pct: InvoiceableBl = {
+      ...line3Pct,
+      lines: [{ ...line3Pct.lines[0], document_merchandise_id: 3003, discount_percentage: 0 }],
+    };
+    const estZero = computeHierarchicalEstimate([line0Pct], buildDefaultBlSelection([line0Pct]), 0, 0);
+    expect(estZero.lineEstimates[3003].effectiveDiscountPercent).toBe(0);
+    expect(millimesToNumber(estZero.netHtMillimes)).toBe(1000);
+
+    // Maximum 100% discount
+    const estMax = computeHierarchicalEstimate([line3Pct], buildDefaultBlSelection([line3Pct]), 100, 0);
+    expect(estMax.lineEstimates[3001].effectiveDiscountPercent).toBe(100);
+    expect(millimesToNumber(estMax.netHtMillimes)).toBe(0);
+    expect(millimesToNumber(estMax.estimatedNetTtcMillimes)).toBe(0);
+  });
 });

@@ -1767,57 +1767,73 @@ namespace ms.webapp.api.acya.api.Controllers
         return BadRequest("Invalid document data.");
       }
 
-      // Phase C: Customer BL -> Invoice creation (Single, Customer Grouped, Daily Grouped, and Partial Line Selection)
-      // routes through authoritative IInvoicingService (server-side decimal math, DB IsInvoicible check,
-      // PostgreSQL row locks, v0.48 line allocations, D7 payment transfer guard, C-03b synthetic payment cap).
+      // Phase C (F5-05): Customer BL -> Invoice creation (Single, Customer Grouped, Daily Grouped, and Partial Line Selection)
+      // executes inside a SINGLE atomic DB transaction spanning invoice creation, merchandise lines, BL allocations,
+      // BL invoicing status updates, payment transfer/synthetic payment, price history, ledger sync, and customer balance sync.
       if (genDto.invoiceDoc.type == DocumentTypes.customerInvoice)
       {
-        var result = await _invoicingService.CreateCustomerInvoiceFromBlsAsync(
-            genDto,
-            ResolveAuthenticatedUserId(),
-            dailyCeilingChecker: async (newInvoiceTtc, creationDate) =>
-            {
-              var (exceeds, currentTotal, ceiling, msg) = await CheckDailyCeilingAsync((double)newInvoiceTtc, creationDate);
-              return (exceeds, (decimal)currentTotal, (decimal)ceiling, msg);
-            });
-
-        if (!result.Success)
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        try
         {
-          if (result.StatusCode == 422 && result.ErrorCode == "DAILY_CEILING_EXCEEDED" && result.ErrorDetails != null)
+          var result = await _invoicingService.CreateCustomerInvoiceFromBlsAsync(
+              genDto,
+              ResolveAuthenticatedUserId(),
+              dailyCeilingChecker: async (newInvoiceTtc, creationDate) =>
+              {
+                var (exceeds, currentTotal, ceiling, msg) = await CheckDailyCeilingAsync((double)newInvoiceTtc, creationDate);
+                return (exceeds, (decimal)currentTotal, (decimal)ceiling, msg);
+              });
+
+          if (!result.Success)
           {
-            return StatusCode(result.StatusCode, result.ErrorDetails);
+            await transaction.RollbackAsync();
+            if (result.StatusCode == 422 && result.ErrorCode == "DAILY_CEILING_EXCEEDED" && result.ErrorDetails != null)
+            {
+              return StatusCode(result.StatusCode, result.ErrorDetails);
+            }
+
+            return StatusCode(result.StatusCode, new
+            {
+              code = result.ErrorCode,
+              message = result.ErrorMessage,
+              details = result.ErrorDetails
+            });
           }
 
-          return StatusCode(result.StatusCode, new
+          var createdInvoice = result.CreatedInvoice!;
+          await RecordPriceHistory(createdInvoice);
+          await _accountService.SyncLedgerForInvoiceAsync(createdInvoice);
+
+          if (createdInvoice.CounterPartId.HasValue && createdInvoice.CounterPartId.Value > 0)
           {
-            code = result.ErrorCode,
-            message = result.ErrorMessage,
-            details = result.ErrorDetails
+            await _balanceService.UpdateCustomerBalanceAsync(createdInvoice.CounterPartId.Value, "mouvement", DateTime.UtcNow);
+          }
+
+          await transaction.CommitAsync();
+
+          return Ok(new
+          {
+            id = result.InvoiceId,
+            docRef = result.DocRef,
+            message = "Invoice created successfully",
+            totalHt = result.TotalHt,
+            totalDiscount = result.TotalDiscount,
+            totalTva = result.TotalTva,
+            fiscalStamp = result.FiscalStamp,
+            totalTtc = result.TotalTtc,
+            allocatedLinesCount = result.AllocatedLinesCount,
+            excludedNonInvoicibleLinesCount = result.ExcludedNonInvoicibleLinesCount
           });
         }
-
-        var createdInvoice = result.CreatedInvoice!;
-        await RecordPriceHistory(createdInvoice);
-        await _accountService.SyncLedgerForInvoiceAsync(createdInvoice);
-
-        if (createdInvoice.CounterPartId.HasValue && createdInvoice.CounterPartId.Value > 0)
+        catch (Exception ex)
         {
-          await _balanceService.UpdateCustomerBalanceAsync(createdInvoice.CounterPartId.Value, "mouvement", DateTime.UtcNow);
+          await transaction.RollbackAsync();
+          return StatusCode(500, new
+          {
+            code = "INVOICE_CREATION_FAILED",
+            message = $"Erreur lors de la création de la facture : {ex.Message}"
+          });
         }
-
-        return Ok(new
-        {
-          id = result.InvoiceId,
-          docRef = result.DocRef,
-          message = "Invoice created successfully",
-          totalHt = result.TotalHt,
-          totalDiscount = result.TotalDiscount,
-          totalTva = result.TotalTva,
-          fiscalStamp = result.FiscalStamp,
-          totalTtc = result.TotalTtc,
-          allocatedLinesCount = result.AllocatedLinesCount,
-          excludedNonInvoicibleLinesCount = result.ExcludedNonInvoicibleLinesCount
-        });
       }
 
       // Supplier Receipt -> Supplier Invoice workflow (preserved per Decision D4; customer daily ceiling does NOT apply)
@@ -2355,6 +2371,24 @@ namespace ms.webapp.api.acya.api.Controllers
             return BadRequest("Cannot edit an invoiced or partially invoiced document.");
           }
 
+          // Phase C (F5-03): Protect customer invoices whose lines are referenced by any BL line allocation record
+          // (active or soft-deleted audit history) so DocumentMerchandises.RemoveRange can never violate
+          // fk_tbl_invoice_bl_line_allocation_invoice_line or corrupt allocation traceability.
+          if (doc.Type == DocumentTypes.customerInvoice)
+          {
+            bool hasAllocationReferences = await _context.InvoiceBlLineAllocations
+                .AnyAsync(a => a.InvoiceDocumentId == doc.Id);
+            if (hasAllocationReferences)
+            {
+              await transaction.RollbackAsync();
+              return Conflict(new
+              {
+                code = "INVOICE_ALLOCATED_FROM_BL_IMMUTABLE",
+                message = "Modification impossible : cette facture client est liée à des allocations de bons de livraison. Veuillez la supprimer (si non réglée) ou créer un avoir."
+              });
+            }
+          }
+
           var noStockTypes = new[] {
               DocumentTypes.supplierOrder,
               DocumentTypes.customerQuote,
@@ -2742,6 +2776,21 @@ namespace ms.webapp.api.acya.api.Controllers
             return NotFound($"Parent document with ID {parentId} not found.");
         }
 
+        // Phase C (C-01 / C-02 / F5-02): Unify customerDeliveryNote -> customerInvoice conversion through
+        // IInvoicingService BEFORE legacy ghost-document checks so partially invoiced BLs can cleanly invoice
+        // remaining eligible quantities and canonical Parent = Invoice, Child = BL direction is always preserved.
+        if (parent.Type == DocumentTypes.customerDeliveryNote && dto.type == DocumentTypes.customerInvoice)
+        {
+            var genDto = new GenerateInvoiceDto
+            {
+                invoiceDoc = dto,
+                docChildrenIds = new[] { parentId },
+                allowCrossCustomer = false
+            };
+
+            return await CreateInvoice(genDto);
+        }
+
         // 2. Check for "Ghost" documents (failed previous conversion attempts)
         // If a document with the same supplier reference already exists, it might be 
         // a remnant from a previous call where Add() succeeded but RegisterRelationship() failed.
@@ -2776,20 +2825,6 @@ namespace ms.webapp.api.acya.api.Controllers
                     }
                 }
             }
-        }
-
-        // Phase C (C-01 / C-02): Unify customerDeliveryNote -> customerInvoice conversion through IInvoicingService
-        // (canonical Parent = Invoice, Child = BL; authoritative DB IsInvoicible & decimal math; v0.48 allocations; single ledger sync).
-        if (parent.Type == DocumentTypes.customerDeliveryNote && dto.type == DocumentTypes.customerInvoice)
-        {
-            var genDto = new GenerateInvoiceDto
-            {
-                invoiceDoc = dto,
-                docChildrenIds = new[] { parentId },
-                allowCrossCustomer = false
-            };
-
-            return await CreateInvoice(genDto);
         }
 
         // Determine if parent already moved stock (e.g. BR or BL)

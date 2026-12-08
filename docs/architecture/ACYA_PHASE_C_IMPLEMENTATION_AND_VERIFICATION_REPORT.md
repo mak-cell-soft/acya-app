@@ -12,12 +12,12 @@
 
 | Category | Items |
 | :--- | :--- |
-| **Implemented** | Backend `GET /api/Document/invoiceable-bls`, authoritative `InvoicingService` (12 validation rules, Npgsql `FOR UPDATE` + `pg_advisory_xact_lock`, C# `decimal` recalculation, `v0.48` line allocations, D7 payment transfer guard, C-03b synthetic payment cap, Q2 `409` active payment delete guard), `AccountService` §7.2 remainder + allocation-aware `ResyncAllLedgerAsync` + bounced reversal preservation, `ReportService` zero double-counting, `DocumentController` unified `CreateInvoice`/`Convert`/`DeleteSoft`/`Update` + DTO metadata, Frontend `invoice-math.ts` (BigInt fixed-point), reusable `HierarchicalBlInvoiceSelector` + `HierarchicalInvoiceSummaryCard`, integration across all 3 conversion modals (`BLToInvoiceModal`, `CustomerSingleBatchConversionModal`, `CustomerBatchConversionModal`), and `sales/page.tsx` partial-invoicing status/action support. |
-| **Tested (Automated)** | Backend xUnit: **505 / 505 PASS** (`0` failed, `0` skipped — including 15 new Phase C test methods covering 21 functional, security, and financial integrity scenarios); Frontend Vitest (isolated Docker `node:20-alpine`): **28 / 28 PASS** (`4 / 4` test files, including Phase A.1 `17/17` regression + `11` new Phase C fixed-point & hierarchical UI tests); `npx tsc --noEmit`: **0 errors**; ESLint on all touched Phase C files: **0 errors, 0 warnings**; Frontend Next.js Docker builder (`--target builder`): **PASS** (verified clean production build; temporary check tag removed). |
-| **Independently Verified** | **Not yet** — Pending independent GATE review (and real PostgreSQL concurrency/EXPLAIN test in staging/pre-prod) prior to any `main` merge or production authorization. |
-| **Deferred** | Re-introducing a persisted fiscal-compliant `isRounded` adjustment line (Q1, pending stakeholder decision); Phase D/E broader UI dashboards for multi-invoice BL allocation history drill-down. |
-| **Blocked** | Production deployment & `v0.48` SQL execution — intentionally blocked pending formal GATE approval & stakeholder sign-off on Q1/Q2/C-03b. |
-| **Not Deployed** | Everything in `feat/phase-c-invoicing-kickoff` (commit `e755da11` + this implementation commit) is strictly on the feature branch. Production remains live on Phase A.1 (`main @ 2bcd9c5ae686e18cfbee4de66f567e5605fe57a3`). |
+| **Implemented** | Backend `GET /api/Document/invoiceable-bls`, authoritative `InvoicingService` (12 validation rules, deterministic Npgsql `ORDER BY id FOR UPDATE` + `pg_advisory_xact_lock`, ambient single-transaction orchestration with atomic ledger/balance sync, locked reversal, C# `decimal` recalculation, `v0.48` line allocations, D7 payment transfer guard, C-03b synthetic payment cap, Q2 `409` active payment delete guard), `AccountService` §7.2 remainder + allocation-aware `ResyncAllLedgerAsync` + bounced reversal preservation, `ReportService` zero double-counting, `DocumentController` unified `CreateInvoice`/`Convert` (F5-02 pre-ghost delegation)/`DeleteSoft`/`Update` (F5-03 `409 INVOICE_ALLOCATED_FROM_BL_IMMUTABLE`) + DTO metadata, `v0.48` F5-01 post-Phase-C backfill guard, Frontend `invoice-math.ts` (BigInt fixed-point with F5-06 direct midpoint parity), reusable `HierarchicalBlInvoiceSelector` + `HierarchicalInvoiceSummaryCard`, integration across all 3 conversion modals, and `sales/page.tsx` partial-invoicing status/action support. |
+| **Tested (Automated)** | Backend xUnit: **509 / 509 PASS** (`0` failed, `0` skipped — including 19 Phase C & GATE 5 regression tests); Frontend Vitest (isolated Docker `node:20-alpine` `:ro`): **29 / 29 PASS** (`4 / 4` test files); `npx tsc --noEmit`: **0 errors**; ESLint: **0 errors, 0 warnings**; Frontend Next.js Docker builder (`--target builder`): **PASS** (`54/54` pages). |
+| **Independently Verified** | **YES (GATE 5 + Remediation Re-Verification PASS)** — All 6 GATE 5 findings (`F5-01`..`F5-06`) remediated and re-verified on isolated real PostgreSQL 15 staging (`FAILURES: 0`: Scenarios 1–5, F5-04 reversed-order multi-BL stress test with `0` deadlocks, F5-05 failure-injection A/B/C/D complete atomic rollbacks, Probes A/B/C PASS, and D1–D7 `0.000 DT` variance). See [`ACYA_GATE_5_REMEDIATION_REPORT.md`](file:///home/ubuntu/acya-app/docs/architecture/ACYA_GATE_5_REMEDIATION_REPORT.md) and [`ACYA_GATE_5_REVERIFICATION_REPORT.md`](file:///home/ubuntu/acya-app/docs/architecture/ACYA_GATE_5_REVERIFICATION_REPORT.md). |
+| **Deferred** | Re-introducing a persisted fiscal-compliant `isRounded` adjustment line (Q1, pending stakeholder decision); Phase D/E broader UI dashboards for multi-invoice BL allocation history drill-down; `F5-07` (`InvoicingService` / `DocumentController` future structural refactoring, explicitly out of GATE 5 remediation scope). |
+| **Blocked** | Production deployment & `v0.48` SQL execution — intentionally held pending formal GATE 6 production deployment authorization. |
+| **Not Deployed** | Everything in `feat/phase-c-invoicing-kickoff` remains strictly on the feature branch. Production remains live on Phase A.1 (`main == origin/main == 2bcd9c5ae686e18cfbee4de66f567e5605fe57a3`). |
 
 ---
 
@@ -60,11 +60,12 @@
 
 | Check | Command / Environment | Result |
 | :--- | :--- | :--- |
-| **Backend xUnit Suite** | `dotnet test tests/ms.webapp.api.acya.tests.csproj --verbosity minimal` | **PASS — 505 / 505 passed, 0 failed, 0 skipped** |
-| **Frontend Vitest Suite** | Isolated Docker `node:20-alpine` (`:ro` mount) `npx vitest run` | **PASS — 4 / 4 files, 28 / 28 tests passed** (17 Phase A.1 regression + 11 Phase C new) |
+| **Backend xUnit Suite** | `dotnet test tests/ms.webapp.api.acya.tests.csproj --verbosity minimal` | **PASS — 509 / 509 passed, 0 failed, 0 skipped** |
+| **Frontend Vitest Suite** | Isolated Docker `node:20-alpine` (`:ro` mount) `npx vitest run` | **PASS — 4 / 4 files, 29 / 29 tests passed** (17 Phase A.1 regression + 12 Phase C/GATE 5 tests) |
 | **Frontend TypeScript** | `npx tsc --noEmit` | **PASS — 0 errors** |
-| **Frontend ESLint (Phase C files)** | `npx eslint ...` on all 8 new/refactored TS/TSX files | **PASS — 0 errors, 0 warnings** |
-| **Frontend Docker Builder** | `docker build --target builder` (temporary tag removed immediately) | **PASS — Next.js 16.4.6 production build succeeded** |
+| **Frontend ESLint (Phase C files)** | `npx eslint ...` on all touched TS/TSX files | **PASS — 0 errors, 0 warnings** |
+| **Frontend Docker Builder** | `docker build --target builder` (temporary tag removed immediately) | **PASS — Next.js 16.4.6 production build succeeded (`54/54` pages)** |
+| **Real PostgreSQL 15 Staging** | Ephemeral `postgres:15-alpine` container (`v0.48` x2 + `Gate5PgRunner`) | **PASS — `0` failures (`26` `ORDER BY id FOR UPDATE` locks, `0` deadlocks, `4/4` atomic rollbacks, Probes A/B/C PASS, D1–D7 `0.000 DT` variance)** |
 
 ---
 
@@ -83,6 +84,6 @@
 
 ## 5. Deployment-Readiness Assessment
 
-**Verdict:** **`READY FOR INDEPENDENT GATE REVIEW (NOT AUTHORIZED FOR PRODUCTION DEPLOYMENT)`**
+**Verdict:** **`PASS — READY FOR GATE 6 REVIEW (NOT AUTHORIZED FOR PRODUCTION DEPLOYMENT)`**
 
-All Phase C functional, architectural, security, UX, and financial integrity requirements are implemented and verified by automated regression suites on `feat/phase-c-invoicing-kickoff`. Next controlled step: stakeholder sign-off on **Q1 (`isRounded`)**, **Q2 (`DeleteSoft` paid invoice `409`)**, and **C-03b (synthetic payment cap)**, followed by independent GATE review and staging PostgreSQL verification of `v0.48` + concurrent locking.
+All Phase C functional, architectural, security, UX, concurrency, and financial integrity requirements — including all 6 GATE 5 remediations (`F5-01`..`F5-06`) — are implemented and verified by automated suites (`509/509` xUnit, `29/29` Vitest, `0` TS/ESLint errors, clean Next.js Docker build) and real PostgreSQL 15 staging verification (`FAILURES: 0`). Production (`main @ 2bcd9c5ae686e18cfbee4de66f567e5605fe57a3`), production DB, and rollback images remain 100% untouched. Next controlled step: formal GATE 6 production deployment review and authorization.

@@ -1,9 +1,9 @@
 # ACYA / Élancé — Phase C Technical Architecture, API Contract & Financial Integrity Validation
 
-**Document Version:** 1.0  
+**Document Version:** 1.1 (Post-GATE 5 Remediation F5-01..F5-06)  
 **Branch:** `feat/phase-c-invoicing-kickoff`  
 **Production Baseline (Untouched):** `main == origin/main == 2bcd9c5ae686e18cfbee4de66f567e5605fe57a3`  
-**Status:** Implemented & Automated-Tested on Feature Branch — **NOT Deployed to Production**
+**Status:** Implemented, Remediated & Independently Verified on Real PostgreSQL 15 Staging — **NOT Deployed to Production**
 
 ---
 
@@ -15,7 +15,7 @@ Phase C evolves ACYA / Élancé customer invoicing from whole-BL conversion into
 1. **Single Authoritative Backend Engine:** All three customer BL → Invoice conversion paths — Single BL (`BLToInvoiceModal`), Customer Grouped (`CustomerSingleBatchConversionModal`), Daily Grouped (`CustomerBatchConversionModal`), plus `POST /api/Document/{parentId}/convert` — delegate to [`IInvoicingService`](file:///home/ubuntu/acya-app/wood-app.api/src/ms.webapp.api.acya.core/Interfaces/IInvoicingService.cs) ([`InvoicingService`](file:///home/ubuntu/acya-app/wood-app.api/src/ms.webapp.api.acya/ms.webapp.api.acya/Services/InvoicingService.cs)) and [`InvoiceCalculationEngine`](file:///home/ubuntu/acya-app/wood-app.api/src/ms.webapp.api.acya/ms.webapp.api.acya/Services/InvoiceCalculationEngine.cs).
 2. **Server-Side Financial Authority:** Client totals, prices, discounts, tax rates, and `isinvoicible` flags are treated as **untrusted estimates**. The backend reloads every merchandise record and BL line from the active tenant schema, validates all 12 integrity rules inside a database transaction with row-level locking, and recalculates all monetary totals using exact C# `decimal` (`MidpointRounding.AwayFromZero`, 3 decimal places / Tunisian millimes).
 3. **Reusable Hierarchical Frontend UX:** A single shared component pair ([`HierarchicalBlInvoiceSelector`](file:///home/ubuntu/acya-app/elance-app.ui/src/components/sales/hierarchical-bl-invoice-selector.tsx) + [`HierarchicalInvoiceSummaryCard`](file:///home/ubuntu/acya-app/elance-app.ui/src/components/sales/hierarchical-bl-invoice-selector.tsx)) powered by exact **BigInt fixed-point** arithmetic ([`invoice-math.ts`](file:///home/ubuntu/acya-app/elance-app.ui/src/lib/invoice-math.ts)) drives all three modals with zero IEEE-754 floating-point financial arithmetic.
-4. **Strict Multi-Tenant Isolation:** Every query executes against the tenant-scoped `WoodAppContext` (`SchemaName = tenant_{slug}`), with validated PostgreSQL schema identifiers for Npgsql row-level locking (`SELECT id FROM {schema}.tbl_document WHERE id = ANY(...) FOR UPDATE` + `pg_advisory_xact_lock`).
+4. **Strict Multi-Tenant Isolation & Atomic Concurrency Control:** Every query executes against the tenant-scoped `WoodAppContext` (`SchemaName = tenant_{slug}`), with validated PostgreSQL schema identifiers for deterministic Npgsql row-level locking (`SELECT id FROM "{schema}".tbl_document WHERE id = ANY(@blIds) ORDER BY id FOR UPDATE` + `pg_advisory_xact_lock`) on both invoice creation and invoice soft-delete reversal. Invoice creation, line allocations, BL status updates, payment transfers, price history, ledger synchronization, and customer balance updates execute inside a **single atomic EF Core database transaction** (ambient transaction join in `InvoicingService`).
 
 ```mermaid
 flowchart LR
@@ -93,26 +93,28 @@ Accepts [`GenerateInvoiceDto`](file:///home/ubuntu/acya-app/wood-app.api/src/ms.
 | Requested qty `> remaining_quantity` / concurrent duplicate | `409` | `OVER_INVOICING_OR_ALREADY_INVOICED` |
 | Daily invoicing ceiling exceeded | `422` | `DAILY_CEILING_EXCEEDED` |
 | `DeleteSoft` on customer invoice with active valid payments (Q2) | `409` | `INVOICE_HAS_ACTIVE_PAYMENTS` |
+| `PUT /api/Document/{id}` on customer invoice referencing BL line allocations (F5-03) | `409` | `INVOICE_ALLOCATED_FROM_BL_IMMUTABLE` |
 
 ### 2.3 `POST /api/Document/{parentId}/convert`
-Customer BL → Invoice conversion is unified through `CreateInvoice` / `InvoicingService`, guaranteeing canonical relationship direction (`Parent = Invoice`, `Child = BL`), single ledger synchronization, `IsInvoicible` enforcement, and permanent `v0.48` line allocations.
+Customer BL → Invoice conversion delegates to `CreateInvoice` / `InvoicingService` **prior to** any legacy ghost-document check (F5-02), enabling both initial conversion and remaining-quantity conversion of `PartiallyInvoiced` BLs while guaranteeing canonical relationship direction (`Parent = Invoice`, `Child = BL`), single ledger synchronization, `IsInvoicible` enforcement, and permanent `v0.48` line allocations.
 
 ### 2.4 `DELETE /api/Document/DeleteSoft/{id}` & `PUT /api/Document/{id}`
 - **BL Protection:** `PartiallyInvoiced` and `FullyInvoiced` BLs cannot be edited (`PUT`) or soft-deleted (`DeleteSoft`).
-- **Invoice Reversal:** Soft-deleting an unpaid customer invoice atomically soft-deletes its `tbl_invoice_bl_line_allocation` rows, recomputes `quantity_invoiced` / `invoicing_status` / `isinvoiced` on every affected BL, removes the invoice's ledger debit, and restores each affected BL's ledger remainder via `SyncBlLedgerRemainderAsync`.
+- **Allocated Customer Invoice Immutability (F5-03):** `PUT /api/Document/{id}` rejects edits to customer invoices linked to `tbl_invoice_bl_line_allocation` rows (active or soft-deleted FK references) with structured HTTP `409 Conflict` (`INVOICE_ALLOCATED_FROM_BL_IMMUTABLE`), protecting allocation/ledger integrity while preserving editability of direct unallocated customer invoices and supplier invoices.
+- **Locked Atomic Invoice Reversal (F5-05):** Soft-deleting an unpaid customer invoice acquires deterministic `ORDER BY id FOR UPDATE` locks on all affected BLs inside the ambient `DeleteSoft` transaction before soft-deleting `tbl_invoice_bl_line_allocation` rows, recomputing `quantity_invoiced` / `invoicing_status` / `isinvoiced`, removing the invoice's ledger debit, and restoring each affected BL's ledger remainder via `SyncBlLedgerRemainderAsync`.
 
 ---
 
 ## 3. Migration `v0.48` Status (NOT Executed on Production)
 
-The `v0.48` database foundation created in commit `e755da11` already provides 100% of the schema required by Phase C & Phase E partial-quantity invoicing — **zero additional schema migrations were needed**:
-- Incremental multi-tenant SQL script: [`wood-app.api/db/wood/v0.48/01_partial_merchandise_invoicing.sql`](file:///home/ubuntu/acya-app/wood-app.api/db/wood/v0.48/01_partial_merchandise_invoicing.sql) (SHA-256: `9888aaf2fd994d10ea9aaeb5c76ccb349eb766102107dc04ca891f45485042b1`)
+The `v0.48` database foundation provides 100% of the schema required by Phase C & Phase E partial-quantity invoicing — **hardened in GATE 5 Remediation (F5-01) for post-Phase-C re-execution safety**:
+- Incremental multi-tenant SQL script: [`wood-app.api/db/wood/v0.48/01_partial_merchandise_invoicing.sql`](file:///home/ubuntu/acya-app/wood-app.api/db/wood/v0.48/01_partial_merchandise_invoicing.sql) (SHA-256: `a3fc92159c4768cfaf1a5a7e5e6bab864f351a6d04076df82b3507584cbff26d`)
   - Adds `tbl_document.invoicing_status` (`INT DEFAULT 0`, backfilled from `isinvoiced`)
-  - Adds `tbl_document_merchandise.quantity_invoiced` (`NUMERIC(19,4) DEFAULT 0 CHECK (>= 0)`)
+  - Adds `tbl_document_merchandise.quantity_invoiced` (`NUMERIC(19,4) DEFAULT 0 CHECK (>= 0)`) with F5-01 backfill guard (`dm.quantity > 0 AND NOT EXISTS (SELECT 1 FROM {schema}.tbl_invoice_bl_line_allocation a WHERE a.source_bl_document_id = d.id AND a.is_deleted = false)`) so post-Phase-C re-runs never corrupt excluded non-invoiceable lines on mixed BLs
   - Creates `tbl_invoice_bl_line_allocation` (`invoiced_quantity NUMERIC(19,4) CHECK (> 0)`, `invoiced_net_ht`, `invoiced_tva`, `invoiced_ttc`, `is_deleted`, indexes on `invoice_document_id` and `source_bl_line_id`)
-- EF Core Migration: [`20261208150000_AddPartialMerchandiseInvoicingFoundation.cs`](file:///home/ubuntu/acya-app/wood-app.api/src/ms.webapp.api.acya.infrastructure/Migrations/20261208150000_AddPartialMerchandiseInvoicingFoundation.cs)
+- EF Core Migration: [`20261208150000_AddPartialMerchandiseInvoicingFoundation.cs`](file:///home/ubuntu/acya-app/wood-app.api/src/ms.webapp.api.acya.infrastructure/Migrations/20261208150000_AddPartialMerchandiseInvoicingFoundation.cs) (synchronized with identical F5-01 backfill guard)
 - Baseline Tenant Provisioning: [`wood-app.api/db/FullDb_Migration/full_migration.sql`](file:///home/ubuntu/acya-app/wood-app.api/db/FullDb_Migration/full_migration.sql)
-- **Production DB Status:** **NOT EXECUTED** (strictly prohibited until formal GATE approval).
+- **Production DB Status:** **NOT EXECUTED** (strictly prohibited until formal GATE 6 production authorization).
 
 ---
 

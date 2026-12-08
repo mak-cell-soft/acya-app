@@ -568,10 +568,22 @@ namespace ms.webapp.api.acya.api.Services
                 ? authenticatedUserId.Value
                 : genDto.invoiceDoc.updatedbyid;
 
-            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            bool ownsTransaction = _context.Database.CurrentTransaction == null;
+            await using var ownedTransaction = ownsTransaction
+                ? await _context.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            async Task RollbackIfOwnedAsync()
+            {
+                if (ownedTransaction != null)
+                {
+                    await ownedTransaction.RollbackAsync(cancellationToken);
+                }
+            }
+
             try
             {
-                // 1. Concurrency protection: acquire row-level locks on target BL documents on PostgreSQL
+                // 1. Concurrency protection: acquire deterministic row-level locks (ORDER BY id FOR UPDATE) on target BLs
                 if (_context.Database.IsNpgsql())
                 {
                     var lockSql = BuildSchemaSafeDocumentRowLockSql(_context.SchemaName);
@@ -594,26 +606,26 @@ namespace ms.webapp.api.acya.api.Services
                 {
                     if (!blById.TryGetValue(blId, out var bl))
                     {
-                        await transaction.RollbackAsync(cancellationToken);
+                        await RollbackIfOwnedAsync();
                         return ErrorResult(404, "BL_NOT_FOUND", $"Le bon de livraison #{blId} est introuvable dans cet espace.");
                     }
 
                     if (bl.IsDeleted)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
+                        await RollbackIfOwnedAsync();
                         return ErrorResult(400, "BL_DELETED", $"Le bon de livraison {bl.DocNumber ?? $"#{bl.Id}"} est supprimé.");
                     }
 
                     if (bl.Type != DocumentTypes.customerDeliveryNote)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
+                        await RollbackIfOwnedAsync();
                         return ErrorResult(400, "INVALID_SOURCE_DOCUMENT_TYPE", $"Le document {bl.DocNumber ?? $"#{bl.Id}"} n'est pas un bon de livraison client.");
                     }
 
                     // Enforce customer ownership unless cross-customer daily grouped mode is explicitly enabled
                     if (!genDto.allowCrossCustomer && bl.CounterPartId != targetCustomerId.Value)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
+                        await RollbackIfOwnedAsync();
                         return ErrorResult(400, "BL_CUSTOMER_MISMATCH", $"Le bon de livraison {bl.DocNumber ?? $"#{bl.Id}"} n'appartient pas au client sélectionné.");
                     }
                 }
@@ -659,7 +671,7 @@ namespace ms.webapp.api.acya.api.Services
                         var dm = bl.DocumentMerchandises.FirstOrDefault(x => x.Id == sel.source_bl_line_id);
                         if (dm == null)
                         {
-                            await transaction.RollbackAsync(cancellationToken);
+                            await RollbackIfOwnedAsync();
                             return ErrorResult(400, "LINE_BL_MISMATCH", $"La ligne #{sel.source_bl_line_id} n'appartient pas au bon de livraison {bl.DocNumber ?? $"#{bl.Id}"}.");
                         }
 
@@ -668,14 +680,14 @@ namespace ms.webapp.api.acya.api.Services
                         {
                             if (dm.Merchandise == null || dm.Merchandise.IsDeleted)
                             {
-                                await transaction.RollbackAsync(cancellationToken);
+                                await RollbackIfOwnedAsync();
                                 return ErrorResult(400, "MERCHANDISE_DELETED", $"La marchandise associée à la ligne #{dm.Id} est supprimée ou introuvable.");
                             }
 
                             // CRITICAL: Authoritative DB tbl_merchandise.isinvoicible check
                             if (!isService && !dm.Merchandise.IsInvoicible)
                             {
-                                await transaction.RollbackAsync(cancellationToken);
+                                await RollbackIfOwnedAsync();
                                 return ErrorResult(
                                     400,
                                     "MERCHANDISE_NOT_INVOICIBLE",
@@ -698,7 +710,7 @@ namespace ms.webapp.api.acya.api.Services
 
                         if (remainingQty <= QuantityTolerance || sel.quantity > remainingQty + QuantityTolerance)
                         {
-                            await transaction.RollbackAsync(cancellationToken);
+                            await RollbackIfOwnedAsync();
                             return ErrorResult(
                                 409,
                                 "OVER_INVOICING_OR_ALREADY_INVOICED",
@@ -728,7 +740,7 @@ namespace ms.webapp.api.acya.api.Services
                     {
                         if (bl.IsInvoiced || bl.InvoicingStatus == InvoicingStatus.FullyInvoiced)
                         {
-                            await transaction.RollbackAsync(cancellationToken);
+                            await RollbackIfOwnedAsync();
                             return ErrorResult(409, "BL_ALREADY_INVOICED", $"Le bon de livraison {bl.DocNumber ?? $"#{bl.Id}"} est déjà entièrement facturé.");
                         }
 
@@ -778,7 +790,7 @@ namespace ms.webapp.api.acya.api.Services
 
                 if (calcInputs.Count == 0)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await RollbackIfOwnedAsync();
                     return ErrorResult(
                         400,
                         "NO_INVOICEABLE_LINES",
@@ -808,7 +820,7 @@ namespace ms.webapp.api.acya.api.Services
                     var (exceeds, currentTotal, ceiling, msg) = await dailyCeilingChecker(calcSummary.TotalCostNetTtcDoc, invoiceCreationDate);
                     if (exceeds)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
+                        await RollbackIfOwnedAsync();
                         return ErrorResult(
                             422,
                             "DAILY_CEILING_EXCEEDED",
@@ -836,7 +848,7 @@ namespace ms.webapp.api.acya.api.Services
                 string prefix = Helpers.GetPrefixForDocumentType(DocumentTypes.customerInvoice, numberingConfig.Prefixes);
                 if (string.IsNullOrEmpty(prefix))
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await RollbackIfOwnedAsync();
                     return ErrorResult(400, "INVALID_DOCUMENT_PREFIX", "Impossible de déterminer le préfixe de numérotation des factures clients.");
                 }
 
@@ -868,7 +880,7 @@ namespace ms.webapp.api.acya.api.Services
                 var counterPart = await _context.CounterParts.FindAsync(new object[] { targetCustomerId.Value }, cancellationToken);
                 if (counterPart == null)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await RollbackIfOwnedAsync();
                     return ErrorResult(404, "CUSTOMER_NOT_FOUND", "Le client destinataire est introuvable.");
                 }
 
@@ -1109,7 +1121,10 @@ namespace ms.webapp.api.acya.api.Services
                 }
 
                 await _context.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                if (ownedTransaction != null)
+                {
+                    await ownedTransaction.CommitAsync(cancellationToken);
+                }
 
                 return new InvoiceCreationResultDto
                 {
@@ -1128,7 +1143,7 @@ namespace ms.webapp.api.acya.api.Services
             }
             catch (Exception ex)
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await RollbackIfOwnedAsync();
                 return ErrorResult(500, "INVOICE_CREATION_FAILED", $"Erreur lors de la création de la facture : {ex.Message}");
             }
         }
@@ -1138,130 +1153,172 @@ namespace ms.webapp.api.acya.api.Services
             bool blockIfActivePaymentsExist = true,
             CancellationToken cancellationToken = default)
         {
-            // Decision Q2: Block soft-deleting an invoice that has active valid (non-bounced) payments.
-            if (blockIfActivePaymentsExist)
-            {
-                var activePayments = await _context.Payments
-                    .AsNoTracking()
-                    .Include(p => p.PaymentInstrument)
-                    .Where(p => p.DocumentId == invoiceDocumentId && !p.IsDeleted)
-                    .ToListAsync(cancellationToken);
+            bool ownsTransaction = _context.Database.CurrentTransaction == null;
+            await using var ownedTransaction = ownsTransaction
+                ? await _context.Database.BeginTransactionAsync(cancellationToken)
+                : null;
 
-                bool hasActiveValidPayment = activePayments.Any(p => !IsBouncedPayment(p) && (p.Amount ?? 0m) > 0.001m);
-                if (hasActiveValidPayment)
+            try
+            {
+                // Decision Q2: Block soft-deleting an invoice that has active valid (non-bounced) payments.
+                if (blockIfActivePaymentsExist)
                 {
-                    return new InvoiceReversalResultDto
+                    var activePayments = await _context.Payments
+                        .AsNoTracking()
+                        .Include(p => p.PaymentInstrument)
+                        .Where(p => p.DocumentId == invoiceDocumentId && !p.IsDeleted)
+                        .ToListAsync(cancellationToken);
+
+                    bool hasActiveValidPayment = activePayments.Any(p => !IsBouncedPayment(p) && (p.Amount ?? 0m) > 0.001m);
+                    if (hasActiveValidPayment)
                     {
-                        StatusCode = 409,
-                        ErrorCode = "INVOICE_HAS_ACTIVE_PAYMENTS",
-                        ErrorMessage = "Suppression impossible : cette facture possède un ou plusieurs règlements actifs. Veuillez d'abord annuler ou dissocier les paiements avant de supprimer la facture."
-                    };
-                }
-            }
-
-            var invoiceAllocs = await _context.InvoiceBlLineAllocations
-                .Where(a => a.InvoiceDocumentId == invoiceDocumentId && !a.IsDeleted)
-                .ToListAsync(cancellationToken);
-
-            var affectedBlIds = new HashSet<int>();
-
-            foreach (var alloc in invoiceAllocs)
-            {
-                alloc.IsDeleted = true;
-                _context.Entry(alloc).State = EntityState.Modified;
-                affectedBlIds.Add(alloc.SourceBlDocumentId);
-            }
-
-            // Also discover any legacy pre-Phase C BL links (in both directions)
-            var legacyLinkedBlIds = await _context.DocumentDocumentRelationships
-                .AsNoTracking()
-                .Where(r =>
-                    (r.ParentDocumentId == invoiceDocumentId && r.ChildDocument != null && r.ChildDocument.Type == DocumentTypes.customerDeliveryNote)
-                    || (r.ChildDocumentId == invoiceDocumentId && r.ParentDocument != null && r.ParentDocument.Type == DocumentTypes.customerDeliveryNote))
-                .Select(r => r.ParentDocumentId == invoiceDocumentId ? r.ChildDocumentId : r.ParentDocumentId)
-                .ToListAsync(cancellationToken);
-
-            foreach (var blId in legacyLinkedBlIds)
-            {
-                affectedBlIds.Add(blId);
-            }
-
-            if (invoiceAllocs.Count > 0)
-            {
-                await _context.SaveChangesAsync(cancellationToken);
-            }
-
-            if (affectedBlIds.Count > 0)
-            {
-                var blIdList = affectedBlIds.ToList();
-
-                var remainingActiveAllocs = await _context.InvoiceBlLineAllocations
-                    .AsNoTracking()
-                    .Include(a => a.InvoiceDocument)
-                    .Where(a => blIdList.Contains(a.SourceBlDocumentId)
-                        && !a.IsDeleted
-                        && a.InvoiceDocumentId != invoiceDocumentId
-                        && (a.InvoiceDocument == null || !a.InvoiceDocument.IsDeleted))
-                    .ToListAsync(cancellationToken);
-
-                var remainingByLineId = remainingActiveAllocs
-                    .GroupBy(a => a.SourceBlLineId)
-                    .ToDictionary(g => g.Key, g => g.Sum(x => x.InvoicedQuantity));
-
-                var affectedBls = await _context.Documents
-                    .Include(d => d.DocumentMerchandises)
-                        .ThenInclude(dm => dm.Merchandise)
-                            .ThenInclude(m => m!.Articles)
-                    .Where(d => blIdList.Contains(d.Id))
-                    .ToListAsync(cancellationToken);
-
-                foreach (var bl in affectedBls)
-                {
-                    bool blHadAllocationModel = invoiceAllocs.Any(a => a.SourceBlDocumentId == bl.Id)
-                        || remainingActiveAllocs.Any(a => a.SourceBlDocumentId == bl.Id);
-
-                    if (blHadAllocationModel)
-                    {
-                        foreach (var dm in bl.DocumentMerchandises)
+                        if (ownedTransaction != null) await ownedTransaction.RollbackAsync(cancellationToken);
+                        return new InvoiceReversalResultDto
                         {
-                            dm.QuantityInvoiced = remainingByLineId.TryGetValue(dm.Id, out var remSum)
-                                ? Math.Round(remSum, 4, MidpointRounding.AwayFromZero)
-                                : 0m;
-                            _context.Entry(dm).State = EntityState.Modified;
-                        }
-
-                        UpdateBlInvoicingStatus(bl);
-                        _context.Entry(bl).State = EntityState.Modified;
+                            StatusCode = 409,
+                            ErrorCode = "INVOICE_HAS_ACTIVE_PAYMENTS",
+                            ErrorMessage = "Suppression impossible : cette facture possède un ou plusieurs règlements actifs. Veuillez d'abord annuler ou dissocier les paiements avant de supprimer la facture."
+                        };
                     }
-                    else
-                    {
-                        // Pre-Phase C legacy BL with 0 allocation rows
-                        bool hasAnotherActiveInvoice = await _context.DocumentDocumentRelationships.AnyAsync(r =>
-                            (r.ParentDocumentId == bl.Id && r.ChildDocumentId != invoiceDocumentId && r.ChildDocument != null && r.ChildDocument.Type == DocumentTypes.customerInvoice && !r.ChildDocument.IsDeleted)
-                            || (r.ChildDocumentId == bl.Id && r.ParentDocumentId != invoiceDocumentId && r.ParentDocument != null && r.ParentDocument.Type == DocumentTypes.customerInvoice && !r.ParentDocument.IsDeleted),
-                            cancellationToken);
+                }
 
-                        if (!hasAnotherActiveInvoice)
+                // F5-05: Discover all affected BL IDs first and lock them deterministically (ORDER BY id FOR UPDATE)
+                // on PostgreSQL BEFORE mutating allocations or recomputing BL quantities/statuses, preventing
+                // concurrent invoice creation from observing a partially reversed state.
+                var initialAllocBlIds = await _context.InvoiceBlLineAllocations
+                    .AsNoTracking()
+                    .Where(a => a.InvoiceDocumentId == invoiceDocumentId && !a.IsDeleted)
+                    .Select(a => a.SourceBlDocumentId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken);
+
+                var legacyLinkedBlIds = await _context.DocumentDocumentRelationships
+                    .AsNoTracking()
+                    .Where(r =>
+                        (r.ParentDocumentId == invoiceDocumentId && r.ChildDocument != null && r.ChildDocument.Type == DocumentTypes.customerDeliveryNote)
+                        || (r.ChildDocumentId == invoiceDocumentId && r.ParentDocument != null && r.ParentDocument.Type == DocumentTypes.customerDeliveryNote))
+                    .Select(r => r.ParentDocumentId == invoiceDocumentId ? r.ChildDocumentId : r.ParentDocumentId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken);
+
+                var affectedBlIds = initialAllocBlIds
+                    .Concat(legacyLinkedBlIds)
+                    .Where(id => id > 0)
+                    .Distinct()
+                    .OrderBy(id => id)
+                    .ToList();
+
+                if (_context.Database.IsNpgsql() && affectedBlIds.Count > 0)
+                {
+                    var lockSql = BuildSchemaSafeDocumentRowLockSql(_context.SchemaName);
+                    var blIdsParam = new NpgsqlParameter("blIds", affectedBlIds.ToArray());
+                    await _context.Database.ExecuteSqlRawAsync(lockSql, new object[] { blIdsParam }, cancellationToken);
+                }
+
+                // Reload active allocations under the acquired BL locks
+                var invoiceAllocs = await _context.InvoiceBlLineAllocations
+                    .Where(a => a.InvoiceDocumentId == invoiceDocumentId && !a.IsDeleted)
+                    .ToListAsync(cancellationToken);
+
+                var affectedBlIdSet = new HashSet<int>(affectedBlIds);
+                foreach (var alloc in invoiceAllocs)
+                {
+                    alloc.IsDeleted = true;
+                    _context.Entry(alloc).State = EntityState.Modified;
+                    affectedBlIdSet.Add(alloc.SourceBlDocumentId);
+                }
+
+                if (invoiceAllocs.Count > 0)
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+
+                if (affectedBlIdSet.Count > 0)
+                {
+                    var blIdList = affectedBlIdSet.OrderBy(id => id).ToList();
+
+                    var remainingActiveAllocs = await _context.InvoiceBlLineAllocations
+                        .AsNoTracking()
+                        .Include(a => a.InvoiceDocument)
+                        .Where(a => blIdList.Contains(a.SourceBlDocumentId)
+                            && !a.IsDeleted
+                            && a.InvoiceDocumentId != invoiceDocumentId
+                            && (a.InvoiceDocument == null || !a.InvoiceDocument.IsDeleted))
+                        .ToListAsync(cancellationToken);
+
+                    var remainingByLineId = remainingActiveAllocs
+                        .GroupBy(a => a.SourceBlLineId)
+                        .ToDictionary(g => g.Key, g => g.Sum(x => x.InvoicedQuantity));
+
+                    var affectedBls = await _context.Documents
+                        .Include(d => d.DocumentMerchandises)
+                            .ThenInclude(dm => dm.Merchandise)
+                                .ThenInclude(m => m!.Articles)
+                        .Where(d => blIdList.Contains(d.Id))
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var bl in affectedBls)
+                    {
+                        bool blHadAllocationModel = invoiceAllocs.Any(a => a.SourceBlDocumentId == bl.Id)
+                            || remainingActiveAllocs.Any(a => a.SourceBlDocumentId == bl.Id);
+
+                        if (blHadAllocationModel)
                         {
                             foreach (var dm in bl.DocumentMerchandises)
                             {
-                                dm.QuantityInvoiced = 0m;
+                                dm.QuantityInvoiced = remainingByLineId.TryGetValue(dm.Id, out var remSum)
+                                    ? Math.Round(remSum, 4, MidpointRounding.AwayFromZero)
+                                    : 0m;
                                 _context.Entry(dm).State = EntityState.Modified;
                             }
-                            bl.IsInvoiced = false;
-                            bl.InvoicingStatus = InvoicingStatus.NotInvoiced;
+
+                            UpdateBlInvoicingStatus(bl);
                             _context.Entry(bl).State = EntityState.Modified;
+                        }
+                        else
+                        {
+                            // Pre-Phase C legacy BL with 0 allocation rows
+                            bool hasAnotherActiveInvoice = await _context.DocumentDocumentRelationships.AnyAsync(r =>
+                                (r.ParentDocumentId == bl.Id && r.ChildDocumentId != invoiceDocumentId && r.ChildDocument != null && r.ChildDocument.Type == DocumentTypes.customerInvoice && !r.ChildDocument.IsDeleted)
+                                || (r.ChildDocumentId == bl.Id && r.ParentDocumentId != invoiceDocumentId && r.ParentDocument != null && r.ParentDocument.Type == DocumentTypes.customerInvoice && !r.ParentDocument.IsDeleted),
+                                cancellationToken);
+
+                            if (!hasAnotherActiveInvoice)
+                            {
+                                foreach (var dm in bl.DocumentMerchandises)
+                                {
+                                    dm.QuantityInvoiced = 0m;
+                                    _context.Entry(dm).State = EntityState.Modified;
+                                }
+                                bl.IsInvoiced = false;
+                                bl.InvoicingStatus = InvoicingStatus.NotInvoiced;
+                                _context.Entry(bl).State = EntityState.Modified;
+                            }
                         }
                     }
                 }
-            }
 
-            return new InvoiceReversalResultDto
+                if (ownedTransaction != null)
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                    await ownedTransaction.CommitAsync(cancellationToken);
+                }
+
+                return new InvoiceReversalResultDto
+                {
+                    StatusCode = 200,
+                    ReversedAllocationsCount = invoiceAllocs.Count,
+                    AffectedBlIds = affectedBlIdSet.OrderBy(id => id).ToList()
+                };
+            }
+            catch
             {
-                StatusCode = 200,
-                ReversedAllocationsCount = invoiceAllocs.Count,
-                AffectedBlIds = affectedBlIds.ToList()
-            };
+                if (ownedTransaction != null)
+                {
+                    await ownedTransaction.RollbackAsync(cancellationToken);
+                }
+                throw;
+            }
         }
 
         public CalculatedInvoiceSummary CalculateInvoice(
@@ -1277,7 +1334,8 @@ namespace ms.webapp.api.acya.api.Services
                 throw new ArgumentException("Invalid PostgreSQL schema name for row-level locking.", nameof(schemaName));
             }
 
-            return $"SELECT id FROM \"{schemaName}\".tbl_document WHERE id = ANY(@blIds) FOR UPDATE";
+            // F5-04: Deterministic ORDER BY id prevents PostgreSQL lock-order deadlocks (40P01) on overlapping multi-BL requests.
+            return $"SELECT id FROM \"{schemaName}\".tbl_document WHERE id = ANY(@blIds) ORDER BY id FOR UPDATE";
         }
 
         public long ComputeTenantPrefixAdvisoryLockKey(string schemaName, string prefix)
