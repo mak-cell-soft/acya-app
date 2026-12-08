@@ -27,6 +27,7 @@ namespace ms.webapp.api.acya.core.Entities
     public DateTime? CreationDate { get; set; }
     public DateTime? UpdateDate { get; set; }
     public bool IsInvoiced { get; set; }
+    public InvoicingStatus InvoicingStatus { get; set; } = InvoicingStatus.NotInvoiced;
     public bool WithHoldingTax { get; set; } // Avec RS ?
 
     /**

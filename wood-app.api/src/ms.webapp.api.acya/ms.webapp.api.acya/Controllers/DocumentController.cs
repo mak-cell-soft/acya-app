@@ -31,7 +31,8 @@ namespace ms.webapp.api.acya.api.Controllers
     private readonly IConfiguration? _configuration;
     private readonly ILogger<DocumentController>? _logger;
     private readonly IDocumentPaymentSummaryService _paymentSummaryService;
-    public DocumentController(DocumentRepository repository, MerchandiseRepository merchandiseRepository, StockRepository stockRepository, WoodAppContext context, IAccountService accountService, IBalanceService balanceService, IApprovalService approvalService, IPdfGenerationService pdfService, IAppNotificationService notificationService, IEmailService emailService, IN8nEmailService? n8nEmailService = null, IConfiguration? configuration = null, ILogger<DocumentController>? logger = null, IDocumentPaymentSummaryService? paymentSummaryService = null)
+    private readonly IInvoicingService _invoicingService;
+    public DocumentController(DocumentRepository repository, MerchandiseRepository merchandiseRepository, StockRepository stockRepository, WoodAppContext context, IAccountService accountService, IBalanceService balanceService, IApprovalService approvalService, IPdfGenerationService pdfService, IAppNotificationService notificationService, IEmailService emailService, IN8nEmailService? n8nEmailService = null, IConfiguration? configuration = null, ILogger<DocumentController>? logger = null, IDocumentPaymentSummaryService? paymentSummaryService = null, IInvoicingService? invoicingService = null)
     {
       _repository = repository;
       _merchandiseRepository = merchandiseRepository;
@@ -47,6 +48,7 @@ namespace ms.webapp.api.acya.api.Controllers
       _configuration = configuration;
       _logger = logger;
       _paymentSummaryService = paymentSummaryService ?? new ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService(context);
+      _invoicingService = invoicingService ?? new ms.webapp.api.acya.api.Services.InvoicingService(context);
     }
 
     [HttpGet("_type")]
@@ -138,11 +140,21 @@ namespace ms.webapp.api.acya.api.Controllers
                     isdeleted = cd.ChildDocument.IsDeleted
                 }).ToList();
 
-            foreach (var rel in d.ChildDocuments.Where(cd => cd.ChildDocument != null))
+            // Phase C (C-01): Always read the invoice's own persisted DocumentMerchandises when present
+            // so excluded non-invoicible or unbilled child BL lines can never reappear in invoice list views.
+            // Fall back to ChildDocuments ONLY for legacy pre-Phase C invoices with 0 direct lines.
+            if (d.DocumentMerchandises != null && d.DocumentMerchandises.Any())
             {
-                if (rel.ChildDocument!.DocumentMerchandises != null)
+                sourceMerchandises.AddRange(d.DocumentMerchandises);
+            }
+            else
+            {
+                foreach (var rel in d.ChildDocuments.Where(cd => cd.ChildDocument != null))
                 {
-                    sourceMerchandises.AddRange(rel.ChildDocument.DocumentMerchandises);
+                    if (rel.ChildDocument!.DocumentMerchandises != null)
+                    {
+                        sourceMerchandises.AddRange(rel.ChildDocument.DocumentMerchandises);
+                    }
                 }
             }
         }
@@ -841,11 +853,20 @@ namespace ms.webapp.api.acya.api.Controllers
               isdeleted = cd.ChildDocument.IsDeleted
             }).ToList();
 
-        foreach (var rel in d.ChildDocuments.Where(cd => cd.ChildDocument != null))
+        // Phase C (C-01): Prefer the invoice's own DocumentMerchandises when present so excluded
+        // child BL lines never leak back into invoice projections; keep legacy fallback when empty.
+        if (d.DocumentMerchandises != null && d.DocumentMerchandises.Any())
         {
-          if (rel.ChildDocument!.DocumentMerchandises != null)
+          sourceMerchandises.AddRange(d.DocumentMerchandises);
+        }
+        else
+        {
+          foreach (var rel in d.ChildDocuments.Where(cd => cd.ChildDocument != null))
           {
-            sourceMerchandises.AddRange(rel.ChildDocument.DocumentMerchandises);
+            if (rel.ChildDocument!.DocumentMerchandises != null)
+            {
+              sourceMerchandises.AddRange(rel.ChildDocument.DocumentMerchandises);
+            }
           }
         }
       }
@@ -1156,6 +1177,34 @@ namespace ms.webapp.api.acya.api.Controllers
             {
                 await transaction.RollbackAsync();
                 return BadRequest("Un article de type Service ne peut pas faire l'objet d'un achat ou d'un document fournisseur.");
+            }
+
+            // Phase C (C-01 / Decision D4 & D6): Enforce authoritative DB tbl_merchandise.isinvoicible
+            // on direct customer invoices. Supplier invoices and TransportFee lines remain unaffected.
+            if (doc.Type == DocumentTypes.customerInvoice)
+            {
+                var eligibilityChecks = dto.merchandises.Select(m => new DirectInvoiceLineCheck
+                {
+                    LineType = m.line_type,
+                    MerchandiseId = m.id ?? 0,
+                    ArticleId = m.article?.id,
+                    PackageReference = m.packagereference,
+                    IsService = m.article != null && (
+                        m.article.type == ArticleType.Service ||
+                        (m.article.id.HasValue && articlesDict.TryGetValue(m.article.id.Value, out var matched) && matched.Type == ArticleType.Service))
+                });
+
+                var eligibility = await _invoicingService.ValidateDirectCustomerInvoiceMerchandisesAsync(eligibilityChecks);
+                if (!eligibility.IsValid)
+                {
+                    await transaction.RollbackAsync();
+                    return BadRequest(new
+                    {
+                        code = eligibility.ErrorCode,
+                        message = eligibility.ErrorMessage,
+                        merchandiseIds = eligibility.BlockedMerchandiseIds
+                    });
+                }
             }
 
             // Get existing merchandises by matching ArticleId and PackageReference
@@ -2254,6 +2303,46 @@ namespace ms.webapp.api.acya.api.Controllers
             doc.SalesSiteId = dto.sales_site.id;
             if (doc.SalesSite != null)
               _context.Entry(doc.SalesSite).State = EntityState.Unchanged;
+          }
+
+          // Phase C (C-01 / Decision D4 & D6): Enforce authoritative DB tbl_merchandise.isinvoicible
+          // on customer invoice updates before mutating DocumentMerchandises.
+          if (doc.Type == DocumentTypes.customerInvoice && dto.merchandises != null && dto.merchandises.Any())
+          {
+            var updateArticleIds = dto.merchandises
+                .Where(m => m.article?.id > 0)
+                .Select(m => m.article!.id!.Value)
+                .Distinct()
+                .ToList();
+            var updateArticlesDict = updateArticleIds.Count > 0
+                ? await _context.Articles
+                    .AsNoTracking()
+                    .Where(a => updateArticleIds.Contains(a.Id))
+                    .ToDictionaryAsync(a => a.Id)
+                : new Dictionary<int, Article>();
+
+            var updateChecks = dto.merchandises.Select(m => new DirectInvoiceLineCheck
+            {
+                LineType = m.line_type,
+                MerchandiseId = m.id ?? 0,
+                ArticleId = m.article?.id,
+                PackageReference = m.packagereference,
+                IsService = m.article != null && (
+                    m.article.type == ArticleType.Service ||
+                    (m.article.id.HasValue && updateArticlesDict.TryGetValue(m.article.id.Value, out var matched) && matched.Type == ArticleType.Service))
+            });
+
+            var updateEligibility = await _invoicingService.ValidateDirectCustomerInvoiceMerchandisesAsync(updateChecks);
+            if (!updateEligibility.IsValid)
+            {
+                await transaction.RollbackAsync();
+                return BadRequest(new
+                {
+                    code = updateEligibility.ErrorCode,
+                    message = updateEligibility.ErrorMessage,
+                    merchandiseIds = updateEligibility.BlockedMerchandiseIds
+                });
+            }
           }
 
           // Process Merchandises

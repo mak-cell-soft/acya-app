@@ -67,6 +67,7 @@ namespace ms.webapp.api.acya.infrastructure
     public virtual DbSet<Stock> Stocks { get; set; }
 
     public virtual DbSet<DocumentDocumentRelationship> DocumentDocumentRelationships { get; set; }
+    public virtual DbSet<InvoiceBlLineAllocation> InvoiceBlLineAllocations { get; set; }
 
     public virtual DbSet<Transporter> Transporters { get; set; }
     public virtual DbSet<Vehicle> Vehicles { get; set; }

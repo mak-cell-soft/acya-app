@@ -18,6 +18,10 @@ namespace ms.webapp.api.acya.infrastructure.Configurations.Documents
             entity.Property(e => e.Description).HasColumnName("description");
             entity.Property(e => e.SupplierReference).HasColumnName("supplierreference");
             entity.Property(e => e.IsInvoiced).HasColumnName("isinvoiced");
+            entity.Property(e => e.InvoicingStatus)
+                .HasColumnName("invoicing_status")
+                .HasDefaultValue(ms.webapp.api.acya.common.InvoicingStatus.NotInvoiced)
+                .ValueGeneratedNever();
             entity.Property(e => e.CreationDate).HasColumnName("creationdate");
             entity.Property(e => e.UpdateDate).HasColumnName("updatedate");
             entity.Property(e => e.WithHoldingTax).HasColumnName("withholdingtax");

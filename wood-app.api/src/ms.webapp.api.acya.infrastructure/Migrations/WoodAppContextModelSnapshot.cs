@@ -653,6 +653,11 @@ namespace ms.webapp.api.acya.infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("holdingtaxid");
 
+                    b.Property<int>("InvoicingStatus")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("invoicing_status");
+
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -855,6 +860,11 @@ namespace ms.webapp.api.acya.infrastructure.Migrations
                         .HasColumnType("double precision")
                         .HasDefaultValue(0.0)
                         .HasColumnName("QuantityDelivered");
+
+                    b.Property<decimal>("QuantityInvoiced")
+                        .HasColumnType("numeric(19,4)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("quantity_invoiced");
 
                     b.Property<int?>("TransporterId")
                         .HasColumnType("integer")
@@ -3288,6 +3298,120 @@ namespace ms.webapp.api.acya.infrastructure.Migrations
                     b.Navigation("PurchasePriceHistories");
 
                     b.Navigation("SalesPriceHistories");
+                });
+
+            modelBuilder.Entity("ms.webapp.api.acya.core.Entities.InvoiceBlLineAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<int>("InvoiceDocumentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("invoice_document_id");
+
+                    b.Property<int>("InvoiceLineId")
+                        .HasColumnType("integer")
+                        .HasColumnName("invoice_line_id");
+
+                    b.Property<decimal>("InvoicedNetHt")
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("invoiced_net_ht");
+
+                    b.Property<decimal>("InvoicedQuantity")
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("invoiced_quantity");
+
+                    b.Property<decimal>("InvoicedTtc")
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("invoiced_ttc");
+
+                    b.Property<decimal>("InvoicedTva")
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("invoiced_tva");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_deleted");
+
+                    b.Property<int>("SourceBlDocumentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_bl_document_id");
+
+                    b.Property<int>("SourceBlLineId")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_bl_line_id");
+
+                    b.Property<int?>("UpdatedById")
+                        .HasColumnType("integer")
+                        .HasColumnName("updated_by_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceDocumentId")
+                        .HasDatabaseName("idx_tbl_invoice_bl_line_allocation_invoice_active")
+                        .HasFilter("is_deleted = false");
+
+                    b.HasIndex("InvoiceLineId");
+
+                    b.HasIndex("SourceBlDocumentId")
+                        .HasDatabaseName("idx_tbl_invoice_bl_line_allocation_source_bl_active")
+                        .HasFilter("is_deleted = false");
+
+                    b.HasIndex("SourceBlLineId")
+                        .HasDatabaseName("idx_tbl_invoice_bl_line_allocation_source_line_active")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("tbl_invoice_bl_line_allocation", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_tbl_invoice_bl_line_allocation_qty_positive", "invoiced_quantity > 0");
+                        });
+
+                    b.HasOne("ms.webapp.api.acya.core.Entities.Document", "InvoiceDocument")
+                        .WithMany()
+                        .HasForeignKey("InvoiceDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tbl_invoice_bl_line_allocation_invoice_doc");
+
+                    b.HasOne("ms.webapp.api.acya.core.Entities.DocumentMerchandise", "InvoiceLine")
+                        .WithMany()
+                        .HasForeignKey("InvoiceLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tbl_invoice_bl_line_allocation_invoice_line");
+
+                    b.HasOne("ms.webapp.api.acya.core.Entities.Document", "SourceBlDocument")
+                        .WithMany()
+                        .HasForeignKey("SourceBlDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tbl_invoice_bl_line_allocation_source_bl_doc");
+
+                    b.HasOne("ms.webapp.api.acya.core.Entities.DocumentMerchandise", "SourceBlLine")
+                        .WithMany()
+                        .HasForeignKey("SourceBlLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tbl_invoice_bl_line_allocation_source_bl_line");
+
+                    b.Navigation("InvoiceDocument");
+
+                    b.Navigation("InvoiceLine");
+
+                    b.Navigation("SourceBlDocument");
+
+                    b.Navigation("SourceBlLine");
                 });
 
             modelBuilder.Entity("ms.webapp.api.acya.core.Entities.Product.QuantityMovement", b =>

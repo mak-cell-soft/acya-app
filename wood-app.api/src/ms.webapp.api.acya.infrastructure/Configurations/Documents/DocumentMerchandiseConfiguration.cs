@@ -34,6 +34,14 @@ namespace ms.webapp.api.acya.infrastructure.Configurations.Documents
             // §5.5 — QuantityRemaining est une propriété calculée, non stockée en base
             entity.Ignore(e => e.QuantityRemaining);
 
+            // Phase C/D/E (v0.48) — Quantité facturée cumulée & reliquat facturable
+            entity.Property(e => e.QuantityInvoiced)
+                .HasColumnName("quantity_invoiced")
+                .HasColumnType("numeric(19,4)")
+                .HasDefaultValue(0m)
+                .ValueGeneratedNever();
+            entity.Ignore(e => e.QuantityRemainingToInvoice);
+
             // Foreign keys
             entity.Property(e => e.DocumentId).HasColumnName("documentid");
             entity.Property(e => e.MerchandiseId).HasColumnName("merchandiseid").IsRequired(false);

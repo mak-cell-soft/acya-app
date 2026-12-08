@@ -31,6 +31,17 @@ namespace ms.webapp.api.acya.core.Entities
     public double QuantityRemaining => Quantity - QuantityDelivered;
 
     /**
+     * Phase C/D/E (v0.48) — Quantité facturée cumulée sur cette ligne de BL.
+     * Source de vérité dérivée des allocations actives dans tbl_invoice_bl_line_allocation.
+     */
+    public decimal QuantityInvoiced { get; set; } = 0m;
+
+    /**
+     * Phase C/D/E (v0.48) — Quantité restante facturable (calculée, non stockée).
+     */
+    public decimal QuantityRemainingToInvoice => Math.Max(0m, (decimal)Quantity - QuantityInvoiced);
+
+    /**
      * Cost Values
      * The Following are All Needed Prices
      */
