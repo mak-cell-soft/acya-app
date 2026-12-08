@@ -68,7 +68,7 @@ namespace ms.webapp.api.acya.tests
             var destSite = new SalesSite { Id = 2, Address = "Destination" };
             _context.SalesSites.AddRange(originSite, destSite);
             
-            var user = new AppUser { Id = 999, Login = "confirmer" };
+            var user = new AppUser { Id = 999, Login = "confirmer", IsActive = true };
             _context.AppUsers.Add(user);
             var merch = new Merchandise { Id = 10, ArticleId = 10 };
             _context.Merchandises.Add(merch);
@@ -135,7 +135,7 @@ namespace ms.webapp.api.acya.tests
             var service = CreateService();
             var originSite = new SalesSite { Id = 1, Address = "Origin" };
             var destSite = new SalesSite { Id = 2, Address = "Destination" };
-            var user = new AppUser { Id = 888, Login = "test" };
+            var user = new AppUser { Id = 888, Login = "test", IsActive = true };
             _context.SalesSites.AddRange(originSite, destSite);
             _context.AppUsers.Add(user);
             
@@ -403,7 +403,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 102, Address = "DestSite" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1001, Login = "originUser", IdSalesSite = 101 };
+            var user = new AppUser { Id = 1001, Login = "originUser", IdSalesSite = 101, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 201, AllowNegativStock = false };
@@ -466,7 +466,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 302, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1002, Login = "sender", IdSalesSite = 301 };
+            var user = new AppUser { Id = 1002, Login = "sender", IdSalesSite = 301, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 301, AllowNegativStock = false };
@@ -529,7 +529,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 402, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1003, Login = "sender", IdSalesSite = 401 };
+            var user = new AppUser { Id = 1003, Login = "sender", IdSalesSite = 401, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 401, AllowNegativStock = false };
@@ -592,7 +592,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 502, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1004, Login = "sender", IdSalesSite = 501 };
+            var user = new AppUser { Id = 1004, Login = "sender", IdSalesSite = 501, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merchA = new Merchandise { Id = 501, AllowNegativStock = false };
@@ -657,7 +657,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 602, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1005, Login = "sender", IdSalesSite = 601 };
+            var user = new AppUser { Id = 1005, Login = "sender", IdSalesSite = 601, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 601, AllowNegativStock = false };
@@ -719,7 +719,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 702, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1006, Login = "sender", IdSalesSite = 701 };
+            var user = new AppUser { Id = 1006, Login = "sender", IdSalesSite = 701, IsActive = true };
             _context.AppUsers.Add(user);
 
             var exitDoc = new Document { Id = 7001, SalesSiteId = 701, SalesSite = origin };
@@ -761,7 +761,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 802, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1007, Login = "sender", IdSalesSite = 801 };
+            var user = new AppUser { Id = 1007, Login = "sender", IdSalesSite = 801, IsActive = true };
             _context.AppUsers.Add(user);
 
             var exitDoc = new Document { Id = 8001, SalesSiteId = 801, SalesSite = origin };
@@ -804,7 +804,7 @@ namespace ms.webapp.api.acya.tests
             _context.SalesSites.AddRange(origin, dest);
 
             // User belongs to destination site (902), not origin site (901)
-            var destUser = new AppUser { Id = 1008, Login = "destUser", IdSalesSite = 902 };
+            var destUser = new AppUser { Id = 1008, Login = "destUser", IdSalesSite = 902, IsActive = true };
             _context.AppUsers.Add(destUser);
 
             var exitDoc = new Document { Id = 9001, SalesSiteId = 901, SalesSite = origin };
@@ -846,7 +846,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 952, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1009, Login = "originUser", IdSalesSite = 951 };
+            var user = new AppUser { Id = 1009, Login = "originUser", IdSalesSite = 951, IsActive = true };
             _context.AppUsers.Add(user);
 
             var exitDoc = new Document { Id = 9501, SalesSiteId = 951, SalesSite = origin };
@@ -898,7 +898,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1102, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1201, Login = "originUser", IdSalesSite = 1101 };
+            var user = new AppUser { Id = 1201, Login = "originUser", IdSalesSite = 1101, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 1301, ArticleId = 1301 };
@@ -978,7 +978,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1112, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1211, Login = "originUser", IdSalesSite = 1111 };
+            var user = new AppUser { Id = 1211, Login = "originUser", IdSalesSite = 1111, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 1311, ArticleId = 1311 };
@@ -1049,7 +1049,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1122, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1221, Login = "originUser", IdSalesSite = 1121 };
+            var user = new AppUser { Id = 1221, Login = "originUser", IdSalesSite = 1121, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 1321, ArticleId = 1321 };
@@ -1120,7 +1120,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1132, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1231, Login = "originUser", IdSalesSite = 1131 };
+            var user = new AppUser { Id = 1231, Login = "originUser", IdSalesSite = 1131, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merchA = new Merchandise { Id = 1331, ArticleId = 1331 };
@@ -1186,7 +1186,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1142, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1241, Login = "originUser", IdSalesSite = 1141 };
+            var user = new AppUser { Id = 1241, Login = "originUser", IdSalesSite = 1141, IsActive = true };
             _context.AppUsers.Add(user);
 
             var merch = new Merchandise { Id = 1341, ArticleId = 1341, AllowNegativStock = false };
@@ -1254,8 +1254,8 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1152, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var userOrigin = new AppUser { Id = 1251, Login = "originUser", IdSalesSite = 1151 };
-            var userDest = new AppUser { Id = 1252, Login = "destUser", IdSalesSite = 1152 };
+            var userOrigin = new AppUser { Id = 1251, Login = "originUser", IdSalesSite = 1151, IsActive = true };
+            var userDest = new AppUser { Id = 1252, Login = "destUser", IdSalesSite = 1152, IsActive = true };
             _context.AppUsers.AddRange(userOrigin, userDest);
 
             var merch = new Merchandise { Id = 1351, ArticleId = 1351 };
@@ -1318,7 +1318,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1162, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1261, Login = "originUser", IdSalesSite = 1161 };
+            var user = new AppUser { Id = 1261, Login = "originUser", IdSalesSite = 1161, IsActive = true };
             _context.AppUsers.Add(user);
 
             var exitDoc = new Document { Id = 1461, SalesSiteId = 1161, SalesSite = origin, Type = DocumentTypes.stockTransfer };
@@ -1355,7 +1355,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1172, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1271, Login = "originUser", IdSalesSite = 1171 };
+            var user = new AppUser { Id = 1271, Login = "originUser", IdSalesSite = 1171, IsActive = true };
             _context.AppUsers.Add(user);
 
             var exitDoc = new Document { Id = 1471, SalesSiteId = 1171, SalesSite = origin, Type = DocumentTypes.stockTransfer };
@@ -1393,7 +1393,7 @@ namespace ms.webapp.api.acya.tests
             var otherSite = new SalesSite { Id = 1183, Address = "Other" };
             _context.SalesSites.AddRange(origin, dest, otherSite);
 
-            var userOther = new AppUser { Id = 1281, Login = "otherUser", IdSalesSite = 1183 };
+            var userOther = new AppUser { Id = 1281, Login = "otherUser", IdSalesSite = 1183, IsActive = true };
             _context.AppUsers.Add(userOther);
 
             var exitDoc = new Document { Id = 1481, SalesSiteId = 1181, SalesSite = origin, Type = DocumentTypes.stockTransfer };
@@ -1430,7 +1430,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1192, Address = "Dest" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var userDest = new AppUser { Id = 1291, Login = "destUser", IdSalesSite = 1192 };
+            var userDest = new AppUser { Id = 1291, Login = "destUser", IdSalesSite = 1192, IsActive = true };
             _context.AppUsers.Add(userDest);
 
             var exitDoc = new Document { Id = 1491, SalesSiteId = 1191, SalesSite = origin, Type = DocumentTypes.stockTransfer };
@@ -1468,7 +1468,7 @@ namespace ms.webapp.api.acya.tests
             var dest = new SalesSite { Id = 1602, Address = "DestSite" };
             _context.SalesSites.AddRange(origin, dest);
 
-            var user = new AppUser { Id = 1701, Login = "originUser", IdSalesSite = 1601 };
+            var user = new AppUser { Id = 1701, Login = "originUser", IdSalesSite = 1601, IsActive = true };
             _context.AppUsers.Add(user);
 
             var article = new Article { Id = 1801, Reference = "RESEND-ART-1" };

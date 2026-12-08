@@ -3479,7 +3479,10 @@ namespace ms.webapp.api.acya.tests
                 return new HttpResponseMessage
                 {
                     StatusCode = HttpStatusCode.OK,
-                    Content = new StringContent("{\"success\":true}", Encoding.UTF8, "application/json")
+                    Content = new StringContent(
+                        "{\"success\":true,\"messageId\":\"<msg-mobile-encode-1@acya.site>\"}",
+                        Encoding.UTF8,
+                        "application/json")
                 };
             });
 
