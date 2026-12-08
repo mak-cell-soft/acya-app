@@ -11,36 +11,57 @@ import { AuditTab } from '@/components/settings/audit-tab';
 import { PrintTab } from '@/components/settings/print-tab';
 import { DailyCeilingTab } from '@/components/settings/daily-ceiling-tab';
 import { RolesTab } from '@/components/settings/roles-tab';
-import { Building2, Settings2, Hash, ShieldCheck, Cog, Printer, TrendingUp, Briefcase } from 'lucide-react';
+import { StockTab } from '@/components/settings/stock-tab';
+import { Building2, Settings2, Hash, ShieldCheck, Cog, Printer, TrendingUp, Briefcase, Package } from 'lucide-react';
 import { useAuthStore } from '@/store/use-auth-store';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { usePermissionGuard } from '@/hooks/use-permission-guard';
 
-const VALID_SETTINGS_TABS = ['enterprise', 'params', 'numbering', 'audit', 'print', 'roles', 'ceiling'] as const;
+const VALID_SETTINGS_TABS = ['enterprise', 'params', 'numbering', 'audit', 'print', 'roles', 'ceiling', 'stock'] as const;
+const ADMIN_ONLY_SETTINGS_TABS = ['ceiling', 'stock'] as const;
 
 function SettingsContent() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
 
-  const initialTab = React.useMemo(() => {
-    if (tabParam && (VALID_SETTINGS_TABS as readonly string[]).includes(tabParam)) {
-      return tabParam;
-    }
-    return 'enterprise';
-  }, [tabParam]);
-
-  const [activeTab, setActiveTab] = React.useState(initialTab);
   const { user } = useAuthStore();
   const { hasAnyPermission } = usePermissionGuard();
   const isAdmin = user?.role === 'Admin' || user?.role === 'SuperAdmin';
 
-  React.useEffect(() => {
+  const activeTab = React.useMemo(() => {
     if (tabParam && (VALID_SETTINGS_TABS as readonly string[]).includes(tabParam)) {
-      setActiveTab(tabParam);
+      if (!isAdmin && (ADMIN_ONLY_SETTINGS_TABS as readonly string[]).includes(tabParam)) {
+        return 'enterprise';
+      }
+      return tabParam;
     }
-  }, [tabParam]);
+    return 'enterprise';
+  }, [tabParam, isAdmin]);
+
+  const handleTabChange = React.useCallback(
+    (nextTab: string) => {
+      if (!(VALID_SETTINGS_TABS as readonly string[]).includes(nextTab)) {
+        return;
+      }
+      if (!isAdmin && (ADMIN_ONLY_SETTINGS_TABS as readonly string[]).includes(nextTab)) {
+        return;
+      }
+      if (nextTab === activeTab && tabParam === nextTab) {
+        return;
+      }
+
+      const params = new URLSearchParams(searchParams.toString());
+      params.set('tab', nextTab);
+      if (nextTab !== 'params') {
+        params.delete('section');
+      }
+      router.push(`${pathname}?${params.toString()}`, { scroll: false });
+    },
+    [activeTab, isAdmin, pathname, router, searchParams, tabParam]
+  );
 
   React.useEffect(() => {
     if (!isAdmin && !hasAnyPermission('configuration')) {
@@ -82,13 +103,13 @@ function SettingsContent() {
           </div>
         </header>
 
-        <Tabs 
-          value={activeTab} 
-          onValueChange={setActiveTab} 
+        <Tabs
+          value={activeTab}
+          onValueChange={handleTabChange}
           className="w-full space-y-12"
         >
           <div className="sticky top-0 z-10 py-4 bg-background/80 backdrop-blur-md">
-            <TabsList className="bg-sand-50/80 p-1.5 rounded-xl border border-corp-blue-100/50 shadow-sm inline-flex h-auto">
+            <TabsList className="bg-sand-50/80 p-1.5 rounded-xl border border-corp-blue-100/50 shadow-sm inline-flex flex-wrap max-w-full gap-1 h-auto">
               <TabsTrigger 
                 value="enterprise" 
                 className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
@@ -134,6 +155,14 @@ function SettingsContent() {
                   <TrendingUp className="w-5 h-5" /> Plafond Journalier
                 </TabsTrigger>
               )}
+              {isAdmin && (
+                <TabsTrigger
+                  value="stock"
+                  className="rounded-[18px] px-8 py-3.5 data-[state=active]:bg-corp-blue-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:shadow-corp-blue-600/20 font-bold gap-3 transition-all duration-300"
+                >
+                  <Package className="w-5 h-5" /> Stock
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
 
@@ -175,6 +204,12 @@ function SettingsContent() {
                 {isAdmin && (
                   <TabsContent value="ceiling" className="m-0 focus-visible:outline-none">
                     <DailyCeilingTab />
+                  </TabsContent>
+                )}
+
+                {isAdmin && (
+                  <TabsContent value="stock" className="m-0 focus-visible:outline-none">
+                    <StockTab />
                   </TabsContent>
                 )}
               </motion.div>

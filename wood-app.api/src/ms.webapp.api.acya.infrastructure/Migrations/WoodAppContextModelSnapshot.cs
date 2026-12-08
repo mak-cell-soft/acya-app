@@ -1210,7 +1210,9 @@ namespace ms.webapp.api.acya.infrastructure.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<bool>("AllowNegativStock")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
+                        .HasDefaultValue(false)
                         .HasColumnName("allownegativstock");
 
                     b.Property<int>("ArticleId")
@@ -1231,6 +1233,7 @@ namespace ms.webapp.api.acya.infrastructure.Migrations
 
                     b.Property<bool>("IsInvoicible")
                         .HasColumnType("boolean")
+                        .HasDefaultValue(true)
                         .HasColumnName("isinvoicible");
 
                     b.Property<bool>("IsMergedWith")
@@ -1250,6 +1253,9 @@ namespace ms.webapp.api.acya.infrastructure.Migrations
                     b.HasIndex("ArticleId");
 
                     b.HasIndex("UpdatedById");
+
+                    b.HasIndex("IsDeleted", "IsInvoicible", "AllowNegativStock")
+                        .HasDatabaseName("idx_tbl_merchandise_settings_flags");
 
                     b.ToTable("tbl_merchandise", (string)null);
                 });

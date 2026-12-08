@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ms.webapp.api.acya.api.Controllers;
 using ms.webapp.api.acya.core.Entities.DTOs;
@@ -8,6 +10,7 @@ namespace ms.webapp.api.acya.api.Controllers
 {
   public class MerchandiseController : BaseApiController
   {
+    private const int MaxBulkMerchandiseIds = 500;
     private readonly MerchandiseRepository _repository;
     private readonly ArticleRepository _articleRepository;
     public MerchandiseController(MerchandiseRepository repository, ArticleRepository articleRepository)
@@ -21,6 +24,78 @@ namespace ms.webapp.api.acya.api.Controllers
     {
       var result = await _repository.GetAllAsync();
       return Ok(result);
+    }
+
+    [HttpGet("settings")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<ActionResult<PagedMerchandiseSettingsDto>> GetPagedForSettings([FromQuery] MerchandiseSettingsQueryDto query)
+    {
+      var result = await _repository.GetPagedForSettingsAsync(query ?? new MerchandiseSettingsQueryDto());
+      return Ok(result);
+    }
+
+    [HttpPatch("{id:int}/flags")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<ActionResult<MerchandiseSettingsItemDto>> UpdateFlags(int id, [FromBody] UpdateMerchandiseFlagsDto? dto)
+    {
+      if (id <= 0)
+      {
+        return BadRequest(new { message = "Identifiant de marchandise invalide." });
+      }
+
+      if (dto == null || (!dto.IsInvoicible.HasValue && !dto.AllowNegativStock.HasValue))
+      {
+        return BadRequest(new { message = "Au moins un paramètre (isInvoicible ou allowNegativStock) doit être fourni." });
+      }
+
+      if (!TryGetAuthenticatedUserId(out var updatedById))
+      {
+        return Unauthorized(new { message = "Utilisateur authentifié introuvable dans le jeton." });
+      }
+
+      var (item, status) = await _repository.UpdateFlagsAsync(id, dto, updatedById);
+
+      return status switch
+      {
+        MerchandiseFlagUpdateStatus.NotFound => NotFound(new { message = $"Marchandise #{id} introuvable." }),
+        MerchandiseFlagUpdateStatus.ServiceArticleRestricted => BadRequest(new { message = "Les articles de type Service doivent rester facturables et autoriser le stock négatif." }),
+        _ => Ok(item)
+      };
+    }
+
+    [HttpPatch("bulk-flags")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<ActionResult<BulkUpdateMerchandiseFlagsResultDto>> BulkUpdateFlags([FromBody] BulkUpdateMerchandiseFlagsDto? dto)
+    {
+      if (dto == null || dto.MerchandiseIds == null || dto.MerchandiseIds.Count == 0)
+      {
+        return BadRequest(new { message = "Veuillez sélectionner au moins une marchandise." });
+      }
+
+      if (dto.MerchandiseIds.Count > MaxBulkMerchandiseIds)
+      {
+        return BadRequest(new { message = $"Le nombre maximal de marchandises par mise à jour groupée est limité à {MaxBulkMerchandiseIds}." });
+      }
+
+      if (!dto.IsInvoicible.HasValue && !dto.AllowNegativStock.HasValue)
+      {
+        return BadRequest(new { message = "Au moins un paramètre (isInvoicible ou allowNegativStock) doit être fourni." });
+      }
+
+      if (!TryGetAuthenticatedUserId(out var updatedById))
+      {
+        return Unauthorized(new { message = "Utilisateur authentifié introuvable dans le jeton." });
+      }
+
+      var result = await _repository.BulkUpdateFlagsAsync(dto, updatedById);
+      return Ok(result);
+    }
+
+    private bool TryGetAuthenticatedUserId(out int userId)
+    {
+      userId = 0;
+      var claimValue = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+      return !string.IsNullOrWhiteSpace(claimValue) && int.TryParse(claimValue, out userId) && userId > 0;
     }
 
     [HttpGet("getref/{_id}")]

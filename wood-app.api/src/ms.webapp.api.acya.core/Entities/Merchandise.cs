@@ -13,12 +13,12 @@ namespace ms.webapp.api.acya.core.Entities
     /**
     * Is Invoicible : Marchandise Facturable
     */
-    public bool IsInvoicible { get; set; }
+    public bool IsInvoicible { get; set; } = true;
 
     /**
     * Allow Negtiv Stock : Autoriser stock Negatif
     */
-    public bool AllowNegativStock { get; set; }
+    public bool AllowNegativStock { get; set; } = false;
 
     /**
      * A Merchandise is merged with another 

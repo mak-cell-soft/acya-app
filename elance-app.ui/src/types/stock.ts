@@ -28,6 +28,8 @@ export interface Stock {
     id: number;
     packagereference: string;
     description: string;
+    isinvoicible: boolean;
+    allownegativstock: boolean;
     article: {
       id: number;
       reference: string;

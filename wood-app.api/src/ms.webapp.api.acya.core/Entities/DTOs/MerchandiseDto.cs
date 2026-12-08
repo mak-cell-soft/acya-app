@@ -71,7 +71,7 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
     /**
      * Is Invoicible : Marchandise Facturable
      */
-    public bool isinvoicible { get; set; }
+    public bool isinvoicible { get; set; } = true;
 
     /**
      * Allow Negtiv Stock : Autoriser stock Negatif
@@ -158,5 +158,73 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
       tva_value = line.TvaValue > 0 ? line.TvaValue : (line.CostTTC > line.CostNetHT ? Math.Round(line.CostTTC - line.CostNetHT, 3) : 0);
       cost_ttc = line.CostTTC;
     }
+  }
+
+  public class MerchandiseSettingsQueryDto
+  {
+    public string? Search { get; set; }
+    public int? CategoryId { get; set; }
+    public bool? IsWood { get; set; }
+    public bool? IsInvoicible { get; set; }
+    public bool? AllowNegativStock { get; set; }
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+  }
+
+  public class MerchandiseSettingsSummaryDto
+  {
+    public int Total { get; set; }
+    public int InvoicibleCount { get; set; }
+    public int NonInvoicibleCount { get; set; }
+    public int NegativeStockAllowedCount { get; set; }
+  }
+
+  public class MerchandiseSettingsItemDto
+  {
+    public int Id { get; set; }
+    public string PackageReference { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public int ArticleId { get; set; }
+    public string ArticleReference { get; set; } = string.Empty;
+    public string? ArticleDescription { get; set; }
+    public string? Unit { get; set; }
+    public int CategoryId { get; set; }
+    public string CategoryName { get; set; } = string.Empty;
+    public bool IsWood { get; set; }
+    public ArticleType ArticleType { get; set; }
+    public bool IsService { get; set; }
+    public bool IsInvoicible { get; set; }
+    public bool AllowNegativStock { get; set; }
+    public double TotalStockQuantity { get; set; }
+    public int UpdatedById { get; set; }
+  }
+
+  public class PagedMerchandiseSettingsDto
+  {
+    public List<MerchandiseSettingsItemDto> Items { get; set; } = new();
+    public int TotalCount { get; set; }
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+    public MerchandiseSettingsSummaryDto Summary { get; set; } = new();
+  }
+
+  public class UpdateMerchandiseFlagsDto
+  {
+    public bool? IsInvoicible { get; set; }
+    public bool? AllowNegativStock { get; set; }
+  }
+
+  public class BulkUpdateMerchandiseFlagsDto
+  {
+    public List<int> MerchandiseIds { get; set; } = new();
+    public bool? IsInvoicible { get; set; }
+    public bool? AllowNegativStock { get; set; }
+  }
+
+  public class BulkUpdateMerchandiseFlagsResultDto
+  {
+    public int UpdatedCount { get; set; }
+    public int SkippedServiceCount { get; set; }
+    public int NotFoundCount { get; set; }
   }
 }
