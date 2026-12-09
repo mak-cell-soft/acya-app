@@ -332,7 +332,7 @@ function CustomerBatchConversionModalContent({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 lg:p-6">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 0.5 }}
@@ -342,18 +342,18 @@ function CustomerBatchConversionModalContent({
         />
 
         <motion.div
-          initial={{ scale: 0.95, opacity: 0 }}
+          initial={{ scale: 0.96, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.95, opacity: 0 }}
-          className="relative w-full max-w-6xl bg-white rounded-xl shadow-2xl overflow-hidden border border-sand-100 z-10 flex flex-col max-h-[92vh]"
+          exit={{ scale: 0.96, opacity: 0 }}
+          className="relative w-full max-w-[1360px] bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200/80 z-10 flex flex-col max-h-[92vh]"
         >
           {/* Header */}
-          <div className="px-6 py-5 bg-white border-b border-sand-100 flex items-center justify-between">
+          <div className="shrink-0 px-6 py-4 bg-white border-b border-slate-200/80 flex items-center justify-between">
             <div className="space-y-0.5">
-              <span className="text-[10px] font-bold tracking-widest uppercase text-corp-blue-600">
+              <span className="text-[11px] font-bold tracking-widest uppercase text-corp-blue-600">
                 Facturation Groupée
               </span>
-              <h2 className="text-xl text-corp-blue-950 font-bold">
+              <h2 className="text-lg sm:text-xl text-corp-blue-950 font-bold tracking-tight">
                 Générer Facture Groupée de la Journée
               </h2>
             </div>
@@ -363,18 +363,18 @@ function CustomerBatchConversionModalContent({
               variant="ghost"
               size="icon"
               aria-label="Fermer"
-              className="text-sand-400 hover:bg-sand-100 hover:text-corp-blue-950 rounded-full"
+              className="text-slate-400 hover:bg-slate-100 hover:text-corp-blue-950 rounded-full"
             >
               <X className="w-5 h-5" />
             </Button>
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 bg-[#fcfbfa]">
-            <div className="lg:col-span-8 space-y-5">
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_370px] gap-6 bg-[#fcfbfa]">
+            <div className="min-w-0 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                     Journée de Facturation
                   </label>
                   <Input
@@ -384,16 +384,16 @@ function CustomerBatchConversionModalContent({
                       setSelectedDate(e.target.value);
                       setDiscountPercent(0);
                     }}
-                    className="h-10 rounded-xl border-sand-200 focus:ring-corp-blue-800 bg-white text-xs font-medium text-sand-800"
+                    className="h-10 rounded-xl border-slate-200 focus:ring-corp-blue-800 bg-white text-xs font-medium text-slate-800"
                   />
                 </div>
 
                 <div className="space-y-1.5 relative">
-                  <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                     Client Destinataire
                   </label>
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sand-400 pointer-events-none" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                     <Input
                       value={customerSearchQuery}
                       onChange={(e) => {
@@ -405,7 +405,7 @@ function CustomerBatchConversionModalContent({
                       }}
                       onFocus={() => setIsCustomerDropdownOpen(true)}
                       placeholder="Choisir ou rechercher le client à facturer..."
-                      className="pl-9 pr-8 h-10 rounded-xl border-sand-200 focus:ring-corp-blue-800 bg-white text-xs font-medium text-sand-800"
+                      className="pl-9 pr-8 h-10 rounded-xl border-slate-200 focus:ring-corp-blue-800 bg-white text-xs font-medium text-slate-800"
                     />
                     {(selectedCustomerId || customerSearchQuery) && (
                       <button
@@ -416,7 +416,7 @@ function CustomerBatchConversionModalContent({
                           setDiscountPercent(0);
                           setIsCustomerDropdownOpen(false);
                         }}
-                        className="absolute rounded-full right-3 top-1/2 -translate-y-1/2 p-1 text-sand-400 hover:text-red-500 transition-colors"
+                        className="absolute rounded-full right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-red-500 transition-colors"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -429,7 +429,7 @@ function CustomerBatchConversionModalContent({
                         className="fixed inset-0 z-10"
                         onClick={() => setIsCustomerDropdownOpen(false)}
                       />
-                      <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto z-20 rounded-xl border border-sand-200 bg-white shadow-lg p-1.5 space-y-0.5 animate-in fade-in slide-in-from-top-1 duration-200">
+                      <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto z-20 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5 space-y-0.5 animate-in fade-in slide-in-from-top-1 duration-200">
                         {filteredCustomers.map((cust) => {
                           const fullName = getCustomerDisplayName(cust);
                           const isSelected = selectedCustomerId === cust.id.toString();
@@ -438,10 +438,10 @@ function CustomerBatchConversionModalContent({
                               key={cust.id}
                               type="button"
                               className={cn(
-                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-all flex items-center justify-between',
+                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-between',
                                 isSelected
                                   ? 'bg-corp-blue-800 text-white'
-                                  : 'text-sand-800 hover:bg-sand-50'
+                                  : 'text-slate-800 hover:bg-slate-50'
                               )}
                               onClick={() => {
                                 setSelectedCustomerId(cust.id.toString());
@@ -455,7 +455,7 @@ function CustomerBatchConversionModalContent({
                                 <span
                                   className={cn(
                                     'text-[10px]',
-                                    isSelected ? 'text-corp-blue-200' : 'text-sand-400'
+                                    isSelected ? 'text-corp-blue-200' : 'text-slate-400'
                                   )}
                                 >
                                   {cust.phonenumberone}
@@ -465,7 +465,7 @@ function CustomerBatchConversionModalContent({
                           );
                         })}
                         {filteredCustomers.length === 0 && (
-                          <div className="text-center py-4 text-xs text-sand-400 italic">
+                          <div className="text-center py-4 text-xs text-slate-400 italic">
                             Aucun client trouvé
                           </div>
                         )}
@@ -492,127 +492,124 @@ function CustomerBatchConversionModalContent({
                 </div>
               )}
 
-              <div className="space-y-2.5">
-                <h3 className="font-bold text-sm text-corp-blue-950">
-                  Bons de livraison de la journée et marchandises éligibles
-                </h3>
-                <HierarchicalBlInvoiceSelector
-                  bls={invoiceableBls}
-                  loading={loadingBls}
-                  error={
-                    isLoadError
-                      ? 'Erreur lors du chargement des bons de livraison de la journée.'
-                      : null
-                  }
-                  onRetry={() => void refetchBls()}
-                  selection={selection}
-                  onSelectionChange={handleSelectionChange}
-                  expandedBlIds={expandedBlIds}
-                  onToggleExpand={handleToggleExpand}
-                  onExpandAll={handleExpandAll}
-                  onCollapseAll={handleCollapseAll}
-                  estimate={estimate}
-                  showCustomerColumn={true}
-                  emptyMessage="Aucun bon de livraison non-facturé pour cette journée."
-                />
-              </div>
+              <HierarchicalBlInvoiceSelector
+                bls={invoiceableBls}
+                loading={loadingBls}
+                error={
+                  isLoadError
+                    ? 'Erreur lors du chargement des bons de livraison de la journée.'
+                    : null
+                }
+                onRetry={() => void refetchBls()}
+                selection={selection}
+                onSelectionChange={handleSelectionChange}
+                expandedBlIds={expandedBlIds}
+                onToggleExpand={handleToggleExpand}
+                onExpandAll={handleExpandAll}
+                onCollapseAll={handleCollapseAll}
+                estimate={estimate}
+                showCustomerColumn={true}
+                emptyMessage="Aucun bon de livraison non-facturé pour cette journée."
+              />
             </div>
 
-            <div className="lg:col-span-4 space-y-5 lg:border-l lg:border-sand-100 lg:pl-6">
-              <h3 className="font-bold text-base text-corp-blue-950 border-b border-sand-100 pb-1.5">
+            <div className="min-w-0 space-y-4 lg:border-l lg:border-slate-200/80 lg:pl-6">
+              <h3 className="font-bold text-sm text-corp-blue-950 border-b border-slate-200/80 pb-2 tracking-tight">
                 Paramètres de la Facture
               </h3>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider font-sans">
-                  Dépôt de facturation
-                </label>
-                <Select
-                  value={selectedSiteId}
-                  onValueChange={(val) => setSelectedSiteIdOverride(val || '')}
-                >
-                  <SelectTrigger className="border-sand-200 rounded-xl bg-white text-xs w-full">
-                    <SelectValue placeholder="Choisir le dépôt">
-                      {selectedSiteId && sites
-                        ? (() => {
-                            const s = sites.find((site) => site.id.toString() === selectedSiteId);
-                            return s ? `${s.gov} - ${s.address}` : undefined;
-                          })()
-                        : undefined}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sites?.map((s) => (
-                      <SelectItem key={s.id} value={s.id.toString()}>
-                        {s.gov} - {s.address}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <div className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block font-sans">
+                    Dépôt de facturation
+                  </label>
+                  <Select
+                    value={selectedSiteId}
+                    onValueChange={(val) => setSelectedSiteIdOverride(val || '')}
+                  >
+                    <SelectTrigger className="border-slate-200 rounded-xl bg-white text-xs w-full">
+                      <SelectValue placeholder="Choisir le dépôt">
+                        {selectedSiteId && sites
+                          ? (() => {
+                              const s = sites.find((site) => site.id.toString() === selectedSiteId);
+                              return s ? `${s.gov} - ${s.address}` : undefined;
+                            })()
+                          : undefined}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sites?.map((s) => (
+                        <SelectItem key={s.id} value={s.id.toString()}>
+                          {s.gov} - {s.address}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider">
-                  Timbre Fiscal
-                </label>
-                <Select
-                  value={stampTaxId}
-                  onValueChange={(val) => setStampTaxIdOverride(val || '')}
-                >
-                  <SelectTrigger className="border-sand-200 rounded-xl bg-white text-xs w-full">
-                    <SelectValue placeholder="Aucun">
-                      {stampTaxId && stampTaxes
-                        ? (() => {
-                            const t = stampTaxes.find((tax) => tax.id.toString() === stampTaxId);
-                            return t
-                              ? `${t.name} (${parseFloat(t.value || '0')?.toFixed(3)} DT)`
-                              : undefined;
-                          })()
-                        : undefined}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {stampTaxes.map((t) => (
-                      <SelectItem key={t.id} value={t.id.toString()}>
-                        {t.name} ({parseFloat(t.value || '0')?.toFixed(3)} DT)
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                    Timbre Fiscal
+                  </label>
+                  <Select
+                    value={stampTaxId}
+                    onValueChange={(val) => setStampTaxIdOverride(val || '')}
+                  >
+                    <SelectTrigger className="border-slate-200 rounded-xl bg-white text-xs w-full">
+                      <SelectValue placeholder="Aucun">
+                        {stampTaxId && stampTaxes
+                          ? (() => {
+                              const t = stampTaxes.find((tax) => tax.id.toString() === stampTaxId);
+                              return t
+                                ? `${t.name} (${parseFloat(t.value || '0')?.toFixed(3)} DT)`
+                                : undefined;
+                            })()
+                          : undefined}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {stampTaxes.map((t) => (
+                        <SelectItem key={t.id} value={t.id.toString()}>
+                          {t.name} ({parseFloat(t.value || '0')?.toFixed(3)} DT)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block font-sans">
-                  Remise groupée (%)
-                </label>
-                <div className="relative font-sans">
-                  <TrendingDown className="absolute rounded-full left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sand-400 pointer-events-none" />
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block font-sans">
+                    Remise groupée (%)
+                  </label>
+                  <div className="relative font-sans">
+                    <TrendingDown className="absolute rounded-full left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value={discountPercent || ''}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setDiscountPercent(Number.isNaN(val) ? 0 : Math.min(100, Math.max(0, val)));
+                      }}
+                      placeholder="0.0%"
+                      className="pl-9 text-right font-mono tabular-nums h-10 rounded-xl border-slate-200 focus:ring-corp-blue-800 bg-white text-xs font-medium text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block font-sans">
+                    Observations
+                  </label>
                   <Input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    value={discountPercent || ''}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      setDiscountPercent(Number.isNaN(val) ? 0 : Math.min(100, Math.max(0, val)));
-                    }}
-                    placeholder="0.0%"
-                    className="pl-9 text-right font-mono h-10 rounded-xl border-sand-200 focus:ring-corp-blue-800 bg-white text-xs font-medium text-sand-800"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="border-slate-200 rounded-xl text-xs bg-white"
+                    placeholder="Observations imprimées sur la facture"
                   />
                 </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-sand-500 uppercase tracking-wider block font-sans">
-                  Observations
-                </label>
-                <Input
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="border-sand-200 rounded-xl text-xs bg-white"
-                  placeholder="Observations imprimées sur la facture"
-                />
               </div>
 
               <HierarchicalInvoiceSummaryCard
@@ -623,12 +620,12 @@ function CustomerBatchConversionModalContent({
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-4 bg-sand-50 border-t border-sand-100 flex items-center justify-end gap-3">
+          <div className="shrink-0 px-6 py-4 bg-slate-50/80 border-t border-slate-200/80 flex items-center justify-end gap-3">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
-              className="border-sand-300 text-sand-700 hover:bg-sand-100 text-xs"
+              className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs"
             >
               Annuler
             </Button>
@@ -636,7 +633,7 @@ function CustomerBatchConversionModalContent({
               type="submit"
               disabled={!canSubmit}
               onClick={handleConvert}
-              className="bg-corp-blue-950 hover:bg-corp-blue-900 text-white shadow-md min-w-[190px] text-xs font-bold"
+              className="bg-corp-blue-950 hover:bg-corp-blue-900 text-white shadow-md min-w-[200px] text-xs font-bold active:scale-[0.96] transition-transform"
             >
               {submitting
                 ? 'Génération...'

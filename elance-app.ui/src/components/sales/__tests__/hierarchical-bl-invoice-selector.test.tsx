@@ -335,5 +335,6 @@ describe('HierarchicalBlInvoiceSelector & HierarchicalInvoiceSummaryCard', () =>
     expect(screen.getByTestId('summary-selected-ttc').textContent).toContain('1\u202f060,000 DT');
     expect(screen.getByText('TVA 7% :')).toBeTruthy();
     expect(screen.getByText('TVA 19% :')).toBeTruthy();
+    expect(screen.queryByText(/Estimation serveur/i)).toBeNull();
   });
 });
