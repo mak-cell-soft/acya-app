@@ -172,16 +172,21 @@ export function useUpdateDocument() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, model }: { id: number; model: any }) =>
+    mutationFn: ({ id, model }: { id: number; model: unknown }) =>
       documentService.update(id, model),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       queryClient.invalidateQueries({ queryKey: ['stocks'] });
+      queryClient.invalidateQueries({ queryKey: ['profit-margins'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['articles'] });
+      queryClient.invalidateQueries({ queryKey: ['payments'] });
       toast.success('Document mis à jour avec succès');
     },
-    onError: (error: any) => {
+    onError: (error: unknown) => {
       console.error('Error updating document:', error);
-      const errorMsg = error.response?.data?.message || 'Erreur lors de la mise à jour du document';
+      const errObj = error as { response?: { data?: { message?: string } } };
+      const errorMsg = errObj?.response?.data?.message || 'Erreur lors de la mise à jour du document';
       toast.error(errorMsg);
     },
   });

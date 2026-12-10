@@ -156,6 +156,28 @@ namespace ms.webapp.api.acya.api.Services
                 {
                     try
                     {
+                        // Phase 8 (Concurrency Hardening): Acquire pessimistic row lock on tbl_document
+                        // and re-read authoritative document totals & validPaid inside the transaction
+                        // to prevent concurrent invoice-update / payment-create overpayment races.
+                        await SupplierInvoiceUpdateService.LockDocumentsForUpdateAsync(_context, createDto.DocumentId);
+
+                        var lockedDoc = await _context.Documents
+                            .AsNoTracking()
+                            .Include(d => d.HoldingTaxes)
+                            .FirstOrDefaultAsync(d => d.Id == createDto.DocumentId);
+
+                        if (lockedDoc == null || lockedDoc.IsDeleted)
+                            throw new ArgumentException("Invalid or deleted document.");
+
+                        var lockedTotalPaid = Math.Round(await _paymentRepository.GetTotalByDocumentIdAsync(createDto.DocumentId), 3, MidpointRounding.AwayFromZero);
+                        decimal lockedRsValue = (lockedDoc.WithHoldingTax && lockedDoc.HoldingTaxes != null)
+                            ? Math.Round((decimal)lockedDoc.HoldingTaxes.TaxValue, 3, MidpointRounding.AwayFromZero)
+                            : 0m;
+                        var lockedRemaining = Math.Round((decimal)lockedDoc.TotalCostNetTTCDoc - lockedRsValue - lockedTotalPaid - (decimal)lockedDoc.TotalCreditNotes, 3, MidpointRounding.AwayFromZero);
+
+                        if (paymentAmount > lockedRemaining + 0.005m)
+                            throw new ArgumentException($"Payment amount ({paymentAmount}) exceeds remaining balance ({lockedRemaining}).");
+
                         if (isSupplier && isCash)
                         {
                             var mainCaisseBalance = await GetMainCashRegisterBalanceAsync();
@@ -385,6 +407,36 @@ namespace ms.webapp.api.acya.api.Services
             {
                 try
                 {
+                    // Phase 8 (Concurrency Hardening): Acquire deterministic row locks (ascending ID order)
+                    // on old/new document rows and revalidate remaining balance after locking.
+                    await SupplierInvoiceUpdateService.LockDocumentsForUpdateAsync(_context, oldDocumentId ?? 0, newDocumentId ?? 0);
+
+                    if (newDocumentId.HasValue && newDocumentId.Value > 0)
+                    {
+                        var lockedTargetDoc = await _context.Documents
+                            .AsNoTracking()
+                            .Include(d => d.HoldingTaxes)
+                            .FirstOrDefaultAsync(d => d.Id == newDocumentId.Value);
+
+                        if (lockedTargetDoc == null || lockedTargetDoc.IsDeleted)
+                            throw new ArgumentException("Selected target document not found.");
+
+                        var lockedTotalPaidOnTarget = Math.Round(await _paymentRepository.GetTotalByDocumentIdAsync(newDocumentId.Value), 3, MidpointRounding.AwayFromZero);
+                        if (oldDocumentId == newDocumentId && !isBounced)
+                        {
+                            lockedTotalPaidOnTarget -= Math.Round(payment.Amount ?? 0, 3, MidpointRounding.AwayFromZero);
+                        }
+
+                        var lockedRsValue = (lockedTargetDoc.WithHoldingTax && lockedTargetDoc.HoldingTaxes != null)
+                            ? Math.Round((decimal)lockedTargetDoc.HoldingTaxes.TaxValue, 3, MidpointRounding.AwayFromZero)
+                            : 0m;
+                        var lockedRemaining = Math.Round((decimal)lockedTargetDoc.TotalCostNetTTCDoc - lockedRsValue - lockedTotalPaidOnTarget - (decimal)lockedTargetDoc.TotalCreditNotes, 3, MidpointRounding.AwayFromZero);
+                        var lockedUpdateAmount = Math.Round(updateDto.Amount ?? 0, 3, MidpointRounding.AwayFromZero);
+
+                        if (lockedUpdateAmount > lockedRemaining + 0.005m)
+                            throw new ArgumentException($"Le montant ({lockedUpdateAmount}) dépasse le solde restant de la facture ({lockedRemaining}).");
+                    }
+
                     payment.DocumentId = newDocumentId;
                     payment.PaymentDate = updateDto.PaymentDate;
                     payment.Amount = updateDto.Amount;

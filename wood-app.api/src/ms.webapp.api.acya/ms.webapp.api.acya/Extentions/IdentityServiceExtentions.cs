@@ -61,6 +61,7 @@ namespace ms.webapp.api.acya.api.Extentions
           options.AddPolicy("Vehicles.CanAdd", policy => policy.Requirements.Add(new ms.webapp.api.acya.PermissionsHelper.PermissionRequirement("Vehicles", "CanAdd")));
           options.AddPolicy("Vehicles.CanUpdate", policy => policy.Requirements.Add(new ms.webapp.api.acya.PermissionsHelper.PermissionRequirement("Vehicles", "CanUpdate")));
           options.AddPolicy("Vehicles.CanDelete", policy => policy.Requirements.Add(new ms.webapp.api.acya.PermissionsHelper.PermissionRequirement("Vehicles", "CanDelete")));
+          options.AddPolicy("Purchases.CanUpdate", policy => policy.Requirements.Add(new ms.webapp.api.acya.PermissionsHelper.PermissionRequirement("Purchases", "CanUpdate")));
       });
 
       services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, ms.webapp.api.acya.PermissionsHelper.PermissionHandler>();

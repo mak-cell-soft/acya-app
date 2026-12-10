@@ -32,7 +32,8 @@ namespace ms.webapp.api.acya.api.Controllers
     private readonly ILogger<DocumentController>? _logger;
     private readonly IDocumentPaymentSummaryService _paymentSummaryService;
     private readonly IInvoicingService _invoicingService;
-    public DocumentController(DocumentRepository repository, MerchandiseRepository merchandiseRepository, StockRepository stockRepository, WoodAppContext context, IAccountService accountService, IBalanceService balanceService, IApprovalService approvalService, IPdfGenerationService pdfService, IAppNotificationService notificationService, IEmailService emailService, IN8nEmailService? n8nEmailService = null, IConfiguration? configuration = null, ILogger<DocumentController>? logger = null, IDocumentPaymentSummaryService? paymentSummaryService = null, IInvoicingService? invoicingService = null)
+    private readonly TenantContext? _tenantContext;
+    public DocumentController(DocumentRepository repository, MerchandiseRepository merchandiseRepository, StockRepository stockRepository, WoodAppContext context, IAccountService accountService, IBalanceService balanceService, IApprovalService approvalService, IPdfGenerationService pdfService, IAppNotificationService notificationService, IEmailService emailService, IN8nEmailService? n8nEmailService = null, IConfiguration? configuration = null, ILogger<DocumentController>? logger = null, IDocumentPaymentSummaryService? paymentSummaryService = null, IInvoicingService? invoicingService = null, TenantContext? tenantContext = null)
     {
       _repository = repository;
       _merchandiseRepository = merchandiseRepository;
@@ -49,6 +50,7 @@ namespace ms.webapp.api.acya.api.Controllers
       _logger = logger;
       _paymentSummaryService = paymentSummaryService ?? new ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService(context);
       _invoicingService = invoicingService ?? new ms.webapp.api.acya.api.Services.InvoicingService(context, repository);
+      _tenantContext = tenantContext;
     }
 
     private int? ResolveAuthenticatedUserId()
@@ -2223,6 +2225,8 @@ namespace ms.webapp.api.acya.api.Controllers
                   {
                     nbpieces = ll.NumberOfPieces,
                     quantity = ll.Quantity,
+                    customLength = ll.CustomLengthCm,
+                    totalWidth = ll.TotalWidthCm,
                     length = ll.AppVarLength != null ?
                           new AppVariableDto(ll.AppVarLength) : null
                   })
@@ -2301,7 +2305,60 @@ namespace ms.webapp.api.acya.api.Controllers
         return BadRequest("Invalid document data.");
       }
 
-      if (dto.type == DocumentTypes.customerInvoice)
+      // Phase 1 (Wave 1): Tenant isolation verification (JWT tenant_slug vs active tenant context/schema)
+      var tenantCheck = ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.ValidateTenantIsolation(
+          User,
+          _tenantContext,
+          _context.SchemaName);
+      if (!tenantCheck.IsValid)
+      {
+        return StatusCode(tenantCheck.StatusCode, new
+        {
+          code = tenantCheck.ErrorCode,
+          message = tenantCheck.ErrorMessage
+        });
+      }
+
+      // Pre-check existing document type before authorization so callers cannot spoof dto.type to bypass RBAC
+      var existingDocHeader = await _context.Documents
+          .AsNoTracking()
+          .Where(d => d.Id == id)
+          .Select(d => new { d.Id, d.Type })
+          .FirstOrDefaultAsync();
+
+      if (existingDocHeader == null)
+      {
+        return NotFound("Document not found.");
+      }
+
+      if (dto.type.HasValue && existingDocHeader.Type.HasValue && dto.type.Value != existingDocHeader.Type.Value)
+      {
+        return BadRequest(new
+        {
+          code = "DOCUMENT_TYPE_MISMATCH",
+          message = "Le type du document ne peut pas être modifié lors d'une mise à jour."
+        });
+      }
+
+      var effectiveDocType = existingDocHeader.Type ?? dto.type;
+      var isSupplierDoc = ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.IsSupplierDocumentType(effectiveDocType)
+          || ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.IsSupplierDocumentType(dto.type);
+
+      // Phase 1 (Wave 1): Server-side RBAC enforcement for supplier document updates (purchases.canUpdate)
+      if (isSupplierDoc)
+      {
+        bool canUpdatePurchases = await ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.HasPurchasesUpdatePermissionAsync(User, _context);
+        if (!canUpdatePurchases)
+        {
+          return StatusCode(403, new
+          {
+            code = "FORBIDDEN_PURCHASES_UPDATE",
+            message = "Accès refusé : permission 'purchases.canUpdate' requise pour modifier un document fournisseur."
+          });
+        }
+      }
+
+      if (effectiveDocType == DocumentTypes.customerInvoice)
       {
         var (exceeds, currentTotal, ceiling, msg) = await CheckDailyCeilingAsync(dto.total_net_ttc, dto.creationdate, id);
         if (exceeds)
@@ -2322,12 +2379,6 @@ namespace ms.webapp.api.acya.api.Controllers
       {
         return BadRequest("Invalid updatedbyid: The specified user does not exist.");
       }
-
-      var isSupplierDoc = dto.type == DocumentTypes.supplierOrder 
-          || dto.type == DocumentTypes.supplierReceipt 
-          || dto.type == DocumentTypes.supplierInvoice 
-          || dto.type == DocumentTypes.supplierInvoiceReturn 
-          || dto.type == DocumentTypes.supplierMerchandiseReturn;
 
       if (dto.merchandises != null && isSupplierDoc)
       {
@@ -2350,11 +2401,18 @@ namespace ms.webapp.api.acya.api.Controllers
       {
         try
         {
+          // Phase 8 (Concurrency Hardening): Lock target document row (SELECT ... FOR UPDATE)
+          // inside the active transaction before reading totals, payments, or relationships.
+          await ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.LockDocumentsForUpdateAsync(_context, id);
+
           var doc = await _context.Documents
               .Include(d => d.CounterPart).ThenInclude(cp => cp!.Transporter).ThenInclude(t => t!.Vehicle)
               .Include(d => d.SalesSite)
+              .Include(d => d.HoldingTaxes)
+              .Include(d => d.Taxes)
               .Include(d => d.DocumentMerchandises)
                   .ThenInclude(dm => dm.Merchandise)
+                      .ThenInclude(m => m!.Articles)
               .Include(d => d.DocumentMerchandises)
                   .ThenInclude(dm => dm.QuantityMovements)
                       .ThenInclude(qm => qm!.ListOfLengths)
@@ -2362,13 +2420,67 @@ namespace ms.webapp.api.acya.api.Controllers
 
           if (doc == null)
           {
+            await transaction.RollbackAsync();
             return NotFound("Document not found.");
           }
 
-          if (doc.IsInvoiced || doc.InvoicingStatus != InvoicingStatus.NotInvoiced)
+          // Wave 1 Fix: IsInvoiced / InvoicingStatus guard applies to source documents (BL, BR, orders),
+          // NOT to invoices themselves (direct supplier invoices are created with IsInvoiced = true).
+          bool isInvoiceDoc = doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.customerInvoice;
+          if (!isInvoiceDoc && (doc.IsInvoiced || doc.InvoicingStatus != InvoicingStatus.NotInvoiced))
           {
             await transaction.RollbackAsync();
             return BadRequest("Cannot edit an invoiced or partially invoiced document.");
+          }
+
+          // Phase 2 & 3 (Wave 1): Supplier invoice eligibility guards & authoritative server-side recalculation
+          decimal supplierValidPaid = 0m;
+          ms.webapp.api.acya.api.Services.SupplierInvoiceCalculationResult? supplierCalcResult = null;
+          if (doc.Type == DocumentTypes.supplierInvoice)
+          {
+            var eligibility = await ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.ValidateEligibilityAsync(doc, dto, _context);
+            if (!eligibility.IsValid)
+            {
+              await transaction.RollbackAsync();
+              return StatusCode(eligibility.StatusCode, new
+              {
+                code = eligibility.ErrorCode,
+                message = eligibility.ErrorMessage,
+                details = eligibility.Details
+              });
+            }
+
+            supplierValidPaid = eligibility.ValidPaid;
+
+            supplierCalcResult = await ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.RecalculateSupplierInvoiceAsync(doc, dto, _context);
+            if (!supplierCalcResult.IsValid || supplierCalcResult.Summary == null)
+            {
+              await transaction.RollbackAsync();
+              return StatusCode(supplierCalcResult.StatusCode, new
+              {
+                code = supplierCalcResult.ErrorCode,
+                message = supplierCalcResult.ErrorMessage
+              });
+            }
+
+            // Partially paid floor check: new net payable must remain >= validPaid
+            decimal newNetPayable = ms.webapp.api.acya.api.Services.DocumentPaymentSummaryService.ComputeNetPayable(
+                (double)supplierCalcResult.Summary.TotalCostNetTtcDoc,
+                doc.WithHoldingTax,
+                doc.HoldingTaxes?.TaxValue,
+                doc.TotalCreditNotes);
+
+            if (supplierValidPaid > 0.001m && newNetPayable < supplierValidPaid - 0.005m)
+            {
+              await transaction.RollbackAsync();
+              return Conflict(new
+              {
+                code = "NEW_TOTAL_BELOW_PAID_AMOUNT",
+                message = $"Modification impossible : le nouveau net à payer ({newNetPayable:F3} DT) est inférieur au montant déjà réglé ({supplierValidPaid:F3} DT).",
+                validPaid = supplierValidPaid,
+                newNetPayable = newNetPayable
+              });
+            }
           }
 
           // Phase C (F5-03): Protect customer invoices whose lines are referenced by any BL line allocation record
@@ -2387,71 +2499,6 @@ namespace ms.webapp.api.acya.api.Controllers
                 message = "Modification impossible : cette facture client est liée à des allocations de bons de livraison. Veuillez la supprimer (si non réglée) ou créer un avoir."
               });
             }
-          }
-
-          var noStockTypes = new[] {
-              DocumentTypes.supplierOrder,
-              DocumentTypes.customerQuote,
-              DocumentTypes.customerOrder,
-              DocumentTypes.supplierInvoiceReturn
-          };
-
-          bool isLinkedToReceiptOrDelivery = false;
-          if (doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.customerInvoice)
-          {
-              isLinkedToReceiptOrDelivery = await _context.DocumentDocumentRelationships
-                  .AnyAsync(r => 
-                      (r.ParentDocumentId == doc.Id && r.ChildDocument != null && 
-                       (r.ChildDocument.Type == DocumentTypes.supplierReceipt || r.ChildDocument.Type == DocumentTypes.customerDeliveryNote))
-                      ||
-                      (r.ChildDocumentId == doc.Id && r.ParentDocument != null && 
-                       (r.ParentDocument.Type == DocumentTypes.supplierReceipt || r.ParentDocument.Type == DocumentTypes.customerDeliveryNote))
-                  );
-          }
-
-          bool impactsStock = !noStockTypes.Contains(doc.Type!.Value) && doc.Isservice != true && !isLinkedToReceiptOrDelivery;
-
-          // Revert old stock impact before replacing merchandises
-          if (impactsStock)
-          {
-            await _repository.revertStockByMerchandises(doc, appUser);
-          }
-
-          // Update basic fields
-          doc.SupplierReference = dto.supplierReference;
-          doc.Description = dto.description;
-          doc.UpdateDate = DateTime.UtcNow;
-          doc.UpdatedById = dto.updatedbyid;
-          doc.TotalCostHTNetDoc = Math.Round(dto.total_ht_net_doc, 3, MidpointRounding.AwayFromZero);
-          doc.TotalCostNetTTCDoc = Math.Round(dto.total_net_ttc, 3, MidpointRounding.AwayFromZero);
-          doc.TotalCostDiscountDoc = Math.Round(dto.total_discount_doc, 3, MidpointRounding.AwayFromZero);
-          doc.TotalCostTvaDoc = Math.Round(dto.total_tva_doc, 3, MidpointRounding.AwayFromZero);
-          doc.ValidityDuration = dto.validity_duration;
-          doc.ValidityUnit = dto.validity_unit;
-          doc.CommercialConditions = dto.commercial_conditions;
-
-          // Handle CounterPart transporter update
-          if (dto.counterpart != null && doc.CounterPart != null)
-          {
-            if (dto.counterpart.transporterid.HasValue && dto.counterpart.transporterid.Value > 0 &&
-                doc.CounterPart.TransporterId != dto.counterpart.transporterid.Value)
-            {
-              var transporterExists = await _context.Transporters.AnyAsync(t => t.Id == dto.counterpart.transporterid.Value);
-              if (transporterExists)
-              {
-                doc.CounterPart.TransporterId = dto.counterpart.transporterid.Value;
-                _context.Entry(doc.CounterPart).Property(c => c.TransporterId).IsModified = true;
-              }
-            }
-          }
-
-          // Handle SalesSite update (crucial for stock transfer on update)
-          if (dto.sales_site?.id > 0 && doc.SalesSiteId != dto.sales_site.id)
-          {
-            doc.SalesSite = await _context.SalesSites.FindAsync(dto.sales_site.id);
-            doc.SalesSiteId = dto.sales_site.id;
-            if (doc.SalesSite != null)
-              _context.Entry(doc.SalesSite).State = EntityState.Unchanged;
           }
 
           // Phase C (C-01 / Decision D4 & D6): Enforce authoritative DB tbl_merchandise.isinvoicible
@@ -2494,26 +2541,208 @@ namespace ms.webapp.api.acya.api.Controllers
             }
           }
 
-          // Process Merchandises
-          // Keep a reference to original merchandises before clearing, in case DTO items have id == 0 or missing id
+          var noStockTypes = new[] {
+              DocumentTypes.supplierOrder,
+              DocumentTypes.customerQuote,
+              DocumentTypes.customerOrder,
+              DocumentTypes.supplierInvoiceReturn
+          };
+
+          bool isLinkedToReceiptOrDelivery = false;
+          if (doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.customerInvoice)
+          {
+              isLinkedToReceiptOrDelivery = await _context.DocumentDocumentRelationships
+                  .AnyAsync(r =>
+                      (r.ParentDocumentId == doc.Id && r.ChildDocument != null && !r.ChildDocument.IsDeleted &&
+                       (r.ChildDocument.Type == DocumentTypes.supplierReceipt || r.ChildDocument.Type == DocumentTypes.customerDeliveryNote))
+                      ||
+                      (r.ChildDocumentId == doc.Id && r.ParentDocument != null && !r.ParentDocument.IsDeleted &&
+                       (r.ParentDocument.Type == DocumentTypes.supplierReceipt || r.ParentDocument.Type == DocumentTypes.customerDeliveryNote))
+                  );
+          }
+
+          bool impactsStock = !noStockTypes.Contains(doc.Type!.Value) && doc.Isservice != true && !isLinkedToReceiptOrDelivery;
+
+          // Keep a reference to original merchandises and article IDs before modifying anything
           var originalDocMerchandises = doc.DocumentMerchandises.ToList();
+          var previousArticleIds = originalDocMerchandises
+              .Where(odm => odm.Type == LineType.Merchandise && odm.Merchandise != null && odm.Merchandise.ArticleId > 0)
+              .Select(odm => odm.Merchandise!.ArticleId)
+              .Distinct()
+              .ToList();
+
+          // Snapshot pre-update values for structured accounting audit trail
+          var oldSnapshot = new
+          {
+            doc.DocNumber,
+            doc.SupplierReference,
+            doc.TotalCostHTNetDoc,
+            doc.TotalCostDiscountDoc,
+            doc.TotalCostTvaDoc,
+            doc.TotalCostNetTTCDoc,
+            doc.TaxeId,
+            doc.BillingStatus,
+            doc.SalesSiteId,
+            doc.CounterPartId
+          };
+
+          // Pre-resolve target merchandises BEFORE mutating stock so Phase 4 can perform zero-delta skip
+          // and AllowNegativStock validation cleanly before any write occurs.
+          var resolvedLines = new List<(Merchandise? Merchandise, MerchandiseDto Dto, bool IsService)>(dto.merchandises?.Length ?? 0);
+          if (dto.merchandises != null)
+          {
+            foreach (var merchDto in dto.merchandises)
+            {
+              if (merchDto.updatedbyid == 0)
+              {
+                merchDto.updatedbyid = dto.updatedbyid;
+              }
+
+              bool isService = (merchDto.article?.type == ArticleType.Service);
+              if (!isService && merchDto.article?.id > 0)
+              {
+                var art = await _context.Articles.AsNoTracking().FirstOrDefaultAsync(a => a.Id == merchDto.article.id.Value);
+                isService = art?.Type == ArticleType.Service;
+              }
+
+              Merchandise? merchandise = null;
+              if (merchDto.line_type == LineType.Merchandise)
+              {
+                if (merchDto.id > 0)
+                {
+                  merchandise = await _context.Merchandises.FindAsync(merchDto.id);
+                }
+
+                if (merchandise == null && merchDto.article?.id > 0)
+                {
+                  merchandise = originalDocMerchandises
+                      .FirstOrDefault(odm => odm.Merchandise != null && odm.Merchandise.ArticleId == merchDto.article.id.Value)?
+                      .Merchandise;
+                }
+
+                if (merchandise == null && merchDto.article?.id > 0)
+                {
+                  var pkgRef = merchDto.packagereference ?? "Standard";
+                  merchandise = await _context.Merchandises
+                      .FirstOrDefaultAsync(m => m.ArticleId == merchDto.article.id.Value && m.PackageReference == pkgRef && !m.IsDeleted);
+                }
+              }
+
+              resolvedLines.Add((merchandise, merchDto, isService));
+            }
+          }
+
+          int targetSalesSiteId = (dto.sales_site?.id > 0) ? dto.sales_site.id : doc.SalesSiteId;
+          bool shouldMutateStock = impactsStock;
+
+          // Phase 4 (Wave 1): Zero-delta stock optimization & AllowNegativStock protection
+          if (impactsStock && doc.Type == DocumentTypes.supplierInvoice)
+          {
+            var stockEval = await ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService.EvaluateStockImpactAsync(
+                doc,
+                targetSalesSiteId,
+                resolvedLines,
+                _context);
+
+            if (!stockEval.IsValid)
+            {
+              await transaction.RollbackAsync();
+              return StatusCode(stockEval.StatusCode, new
+              {
+                code = stockEval.ErrorCode,
+                message = stockEval.ErrorMessage
+              });
+            }
+
+            shouldMutateStock = !stockEval.SkipStockMutation;
+          }
+
+          // Revert old stock impact only when stock actually changes
+          if (impactsStock && shouldMutateStock)
+          {
+            await _repository.revertStockByMerchandises(doc, appUser);
+          }
+
+          // Update basic header fields
+          doc.SupplierReference = dto.supplierReference;
+          doc.Description = dto.description;
+          doc.UpdateDate = DateTime.UtcNow;
+          doc.UpdatedById = dto.updatedbyid;
+          doc.ValidityDuration = dto.validity_duration;
+          doc.ValidityUnit = dto.validity_unit;
+          doc.CommercialConditions = dto.commercial_conditions;
+
+          if (doc.Type == DocumentTypes.supplierInvoice && supplierCalcResult?.Summary != null)
+          {
+            // Phase 3 (Wave 1): Apply authoritative server-side recalculated totals
+            doc.TotalCostHTNetDoc = (double)supplierCalcResult.Summary.TotalCostHtNetDoc;
+            doc.TotalCostNetTTCDoc = (double)supplierCalcResult.Summary.TotalCostNetTtcDoc;
+            doc.TotalCostDiscountDoc = (double)supplierCalcResult.Summary.TotalCostDiscountDoc;
+            doc.TotalCostTvaDoc = (double)supplierCalcResult.Summary.TotalCostTvaDoc;
+            doc.TaxeId = supplierCalcResult.ResolvedTaxeId;
+            if (dto.creationdate.HasValue && dto.creationdate.Value != default)
+            {
+              doc.CreationDate = dto.creationdate.Value;
+            }
+            if (!string.IsNullOrWhiteSpace(dto.currency))
+            {
+              doc.Currency = dto.currency;
+            }
+            if (dto.exchangeRate > 0)
+            {
+              doc.ExchangeRate = dto.exchangeRate;
+            }
+          }
+          else
+          {
+            doc.TotalCostHTNetDoc = Math.Round(dto.total_ht_net_doc, 3, MidpointRounding.AwayFromZero);
+            doc.TotalCostNetTTCDoc = Math.Round(dto.total_net_ttc, 3, MidpointRounding.AwayFromZero);
+            doc.TotalCostDiscountDoc = Math.Round(dto.total_discount_doc, 3, MidpointRounding.AwayFromZero);
+            doc.TotalCostTvaDoc = Math.Round(dto.total_tva_doc, 3, MidpointRounding.AwayFromZero);
+          }
+
+          // Handle CounterPart update (for unpaid supplier invoices) & transporter update
+          if (dto.counterpart?.id > 0 && doc.Type == DocumentTypes.supplierInvoice && supplierValidPaid <= 0.001m && doc.CounterPartId != dto.counterpart.id)
+          {
+            var newSupplier = await _context.CounterParts.FindAsync(dto.counterpart.id);
+            if (newSupplier != null && newSupplier.IsDeleted != true)
+            {
+              doc.CounterPart = newSupplier;
+              doc.CounterPartId = newSupplier.Id;
+              _context.Entry(newSupplier).State = EntityState.Unchanged;
+            }
+          }
+
+          if (dto.counterpart != null && doc.CounterPart != null)
+          {
+            if (dto.counterpart.transporterid.HasValue && dto.counterpart.transporterid.Value > 0 &&
+                doc.CounterPart.TransporterId != dto.counterpart.transporterid.Value)
+            {
+              var transporterExists = await _context.Transporters.AnyAsync(t => t.Id == dto.counterpart.transporterid.Value);
+              if (transporterExists)
+              {
+                doc.CounterPart.TransporterId = dto.counterpart.transporterid.Value;
+                _context.Entry(doc.CounterPart).Property(c => c.TransporterId).IsModified = true;
+              }
+            }
+          }
+
+          // Handle SalesSite update (crucial for stock transfer on update)
+          if (dto.sales_site?.id > 0 && doc.SalesSiteId != dto.sales_site.id)
+          {
+            doc.SalesSite = await _context.SalesSites.FindAsync(dto.sales_site.id);
+            doc.SalesSiteId = dto.sales_site.id;
+            if (doc.SalesSite != null)
+              _context.Entry(doc.SalesSite).State = EntityState.Unchanged;
+          }
+
+          // Process Merchandises
           _context.DocumentMerchandises.RemoveRange(doc.DocumentMerchandises);
           doc.DocumentMerchandises.Clear(); // Ensure collection is cleared to avoid duplicates during processing
 
-          foreach (var merchDto in dto.merchandises!)
+          for (int lineIdx = 0; lineIdx < resolvedLines.Count; lineIdx++)
           {
-            // Ensure child items have updatedbyid set from parent if they don't have it
-            if (merchDto.updatedbyid == 0)
-            {
-                merchDto.updatedbyid = dto.updatedbyid;
-            }
-
-            bool isService = (merchDto.article?.type == ArticleType.Service);
-            if (!isService && merchDto.article?.id > 0)
-            {
-              var art = await _context.Articles.FindAsync(merchDto.article.id.Value);
-              isService = art?.Type == ArticleType.Service;
-            }
+            var (merchandise, merchDto, isService) = resolvedLines[lineIdx];
 
             if (isService)
             {
@@ -2526,30 +2755,8 @@ namespace ms.webapp.api.acya.api.Controllers
               merchDto.lisoflengths = new ListOflengthDto[0];
             }
 
-            Merchandise? merchandise = null;
             if (merchDto.line_type == LineType.Merchandise)
             {
-              if (merchDto.id > 0)
-              {
-                merchandise = await _context.Merchandises.FindAsync(merchDto.id);
-              }
-
-              // Fallback 1: If id was 0 or not found, try to match from original document merchandises for this article
-              if (merchandise == null && merchDto.article?.id > 0)
-              {
-                merchandise = originalDocMerchandises
-                  .FirstOrDefault(odm => odm.Merchandise != null && odm.Merchandise.ArticleId == merchDto.article.id.Value)?
-                  .Merchandise;
-              }
-
-              // Fallback 2: Check database for existing merchandise matching article and package reference
-              if (merchandise == null && merchDto.article?.id > 0)
-              {
-                var pkgRef = merchDto.packagereference ?? "Standard";
-                merchandise = await _context.Merchandises
-                  .FirstOrDefaultAsync(m => m.ArticleId == merchDto.article.id.Value && m.PackageReference == pkgRef && !m.IsDeleted);
-              }
-
               if (merchandise != null)
               {
                 merchDto.id = merchandise.Id;
@@ -2586,6 +2793,10 @@ namespace ms.webapp.api.acya.api.Controllers
                 }
               }
 
+              var calcLine = (doc.Type == DocumentTypes.supplierInvoice && supplierCalcResult?.Summary != null && lineIdx < supplierCalcResult.Summary.Lines.Count)
+                  ? supplierCalcResult.Summary.Lines[lineIdx]
+                  : null;
+
               var docMerchandise = new DocumentMerchandise
               {
                 Document = doc,
@@ -2593,15 +2804,16 @@ namespace ms.webapp.api.acya.api.Controllers
                 Type = merchDto.line_type,
                 TransporterId = validMerchTransporterId,
                 Description = merchDto.line_type == LineType.TransportFee ? merchDto.description : null,
-                Quantity = merchDto.quantity,
-                UnitPriceHT = merchDto.unit_price_ht,
-                CostHT = merchDto.cost_ht,
-                CostDiscountValue = merchDto.cost_discount_value,
-                CostNetHT = merchDto.cost_net_ht,
-                CostTTC = merchDto.cost_ttc,
-                DiscountPercentage = merchDto.discount_percentage,
-                // NOTE: Explicitly map TvaValue from DTO; fallback to TTC - NetHT if missing
-                TvaValue = merchDto.tva_value > 0 ? merchDto.tva_value : (merchDto.cost_ttc > merchDto.cost_net_ht ? Math.Round(merchDto.cost_ttc - merchDto.cost_net_ht, 3) : 0),
+                Quantity = calcLine != null ? (double)calcLine.Quantity : merchDto.quantity,
+                UnitPriceHT = calcLine != null ? (double)calcLine.UnitPriceHt : merchDto.unit_price_ht,
+                CostHT = calcLine != null ? (double)calcLine.CostHt : merchDto.cost_ht,
+                CostDiscountValue = calcLine != null ? (double)calcLine.CostDiscountValue : merchDto.cost_discount_value,
+                CostNetHT = calcLine != null ? (double)calcLine.CostNetHt : merchDto.cost_net_ht,
+                CostTTC = calcLine != null ? (double)calcLine.CostTtc : merchDto.cost_ttc,
+                DiscountPercentage = calcLine != null ? (double)calcLine.EffectiveDiscountPercentage : merchDto.discount_percentage,
+                TvaValue = calcLine != null
+                    ? (double)calcLine.TvaValue
+                    : (merchDto.tva_value > 0 ? merchDto.tva_value : (merchDto.cost_ttc > merchDto.cost_net_ht ? Math.Round(merchDto.cost_ttc - merchDto.cost_net_ht, 3) : 0)),
                 CreationDate = merchDto.creationdate ?? doc.CreationDate ?? DateTime.UtcNow,
                 UpdateDate = DateTime.UtcNow
               };
@@ -2665,11 +2877,17 @@ namespace ms.webapp.api.acya.api.Controllers
             }
           }
 
+          // Phase 6 (Wave 1): Recalculate authoritative BillingStatus before persisting
+          if (doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.customerInvoice)
+          {
+            await RecalculateParentBillingStatusAsync(doc);
+          }
+
           await _context.SaveChangesAsync();
 
-          #region Post Commit Operations (Same as Add)
+          #region Post Commit Operations (Atomic Inside Transaction)
           // Update Ledger Entry (Delete old and Add new to handle amount changes)
-          if (doc.Type == DocumentTypes.customerInvoice || doc.Type == DocumentTypes.customerDeliveryNote || 
+          if (doc.Type == DocumentTypes.customerInvoice || doc.Type == DocumentTypes.customerDeliveryNote ||
               doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.supplierReceipt ||
               doc.Type == DocumentTypes.customerInvoiceReturn || doc.Type == DocumentTypes.supplierInvoiceReturn ||
               doc.Type == DocumentTypes.supplierMerchandiseReturn)
@@ -2678,31 +2896,29 @@ namespace ms.webapp.api.acya.api.Controllers
               await _accountService.DeleteLedgerEntryAsync(doc.Id, docTypeStr);
               bool isSupplier = doc.Type == DocumentTypes.supplierInvoice || doc.Type == DocumentTypes.supplierReceipt || doc.Type == DocumentTypes.supplierInvoiceReturn || doc.Type == DocumentTypes.supplierMerchandiseReturn;
               await _accountService.AddLedgerEntryAsync(
-                  doc.CounterPartId ?? 0, 
-                  docTypeStr, 
-                  (decimal)doc.TotalCostNetTTCDoc, 
-                  doc.Id, 
+                  doc.CounterPartId ?? 0,
+                  docTypeStr,
+                  (decimal)doc.TotalCostNetTTCDoc,
+                  doc.Id,
                   $"Updated movement for document {doc.DocNumber}",
                   isSupplier,
                   doc.CreationDate);
           }
 
-          // Update Stock and Length IDs
+          // Update Stock and Length IDs (skip stock writes when zero-delta optimization applies)
           await _repository.updateListOfIdsListOfLengths(doc);
-          if (impactsStock)
+          if (impactsStock && shouldMutateStock)
           {
             await _repository.updateStockByMerchandises(doc);
           }
           #endregion
-          
+
           /**
-           * §5.6 — Record Transactional Price History
+           * §5.6 & Wave 1 Phase 5 — Record Transactional Price History & Chronological LastPurchasePriceTTC
            */
-          await RecordPriceHistory(doc);
+          await RecordPriceHistory(doc, previousArticleIds);
 
-          await transaction.CommitAsync();
-
-          // Update persistent balance
+          // Phase 6 (Wave 1): Update persistent balance INSIDE the transaction for full atomicity
           if (doc.CounterPartId > 0)
           {
               string lastTxType = doc.Type.ToString()!;
@@ -2711,6 +2927,45 @@ namespace ms.webapp.api.acya.api.Controllers
               else
                   await _balanceService.UpdateSupplierBalanceAsync(doc.CounterPartId ?? 0, lastTxType, DateTime.UtcNow);
           }
+
+          // Phase 6 (Wave 1): Structured audit trail entry for supplier invoice updates
+          if (doc.Type == DocumentTypes.supplierInvoice)
+          {
+            var newSnapshot = new
+            {
+              doc.DocNumber,
+              doc.SupplierReference,
+              doc.TotalCostHTNetDoc,
+              doc.TotalCostDiscountDoc,
+              doc.TotalCostTvaDoc,
+              doc.TotalCostNetTTCDoc,
+              doc.TaxeId,
+              doc.BillingStatus,
+              doc.SalesSiteId,
+              doc.CounterPartId,
+              ValidPaid = supplierValidPaid,
+              StockMutated = impactsStock && shouldMutateStock
+            };
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+              UserId = ResolveAuthenticatedUserId() ?? doc.UpdatedById,
+              UserName = User?.Identity?.Name ?? appUser.Login,
+              Action = "UpdateSupplierInvoice",
+              TableName = "tbl_document",
+              Timestamp = DateTime.UtcNow,
+              KeyValues = System.Text.Json.JsonSerializer.Serialize(new { doc.Id, doc.DocNumber }),
+              OldValues = System.Text.Json.JsonSerializer.Serialize(oldSnapshot),
+              NewValues = System.Text.Json.JsonSerializer.Serialize(newSnapshot),
+              ChangedColumns = System.Text.Json.JsonSerializer.Serialize(new[]
+              {
+                "TotalCostHTNetDoc", "TotalCostDiscountDoc", "TotalCostTvaDoc", "TotalCostNetTTCDoc", "BillingStatus", "DocumentMerchandises"
+              })
+            });
+            await _context.SaveChangesAsync();
+          }
+
+          await transaction.CommitAsync();
 
           // Trigger admin notification if a customer sales invoice was updated
           if (doc.Type == DocumentTypes.customerInvoice)
@@ -2751,7 +3006,17 @@ namespace ms.webapp.api.acya.api.Controllers
               }
           }
 
-          return Ok(new { message = "Document updated successfully" });
+          return Ok(new
+          {
+            message = "Document updated successfully",
+            id = doc.Id,
+            total_ht_net_doc = doc.TotalCostHTNetDoc,
+            total_discount_doc = doc.TotalCostDiscountDoc,
+            total_tva_doc = doc.TotalCostTvaDoc,
+            total_net_ttc = doc.TotalCostNetTTCDoc,
+            billingstatus = doc.BillingStatus,
+            stockMutated = impactsStock && shouldMutateStock
+          });
         }
         catch (InvalidOperationException ex)
         {
@@ -2761,7 +3026,8 @@ namespace ms.webapp.api.acya.api.Controllers
         catch (Exception ex)
         {
           await transaction.RollbackAsync();
-          return StatusCode(500, $"An error occurred: {ex.Message}");
+          _logger?.LogError(ex, "Error updating document {DocumentId}", id);
+          return StatusCode(500, new { code = "INTERNAL_SERVER_ERROR", message = "Une erreur interne est survenue lors de la mise à jour du document." });
         }
       }
     }
@@ -3104,7 +3370,7 @@ namespace ms.webapp.api.acya.api.Controllers
             // Ideally log this error to an audit table
         }
     }
-    private async Task RecordPriceHistory(Document doc)
+    private async Task RecordPriceHistory(Document doc, IEnumerable<int>? previousArticleIds = null)
     {
       if (doc == null || doc.CounterPartId == 0) return;
 
@@ -3114,14 +3380,17 @@ namespace ms.webapp.api.acya.api.Controllers
           && doc.Type != DocumentTypes.customerDeliveryNote 
           && doc.Type != DocumentTypes.customerInvoice) return;
 
-      // Check if it's a child document (converted from another)
-      // If it's an Invoice coming from a BR/BL, we don't record another history entry
-      bool hasParentTransaction = await _context.DocumentDocumentRelationships
-          .AnyAsync(r => r.ChildDocumentId == doc.Id && 
-                        (r.ParentDocument!.Type == DocumentTypes.supplierReceipt || 
-                         r.ParentDocument!.Type == DocumentTypes.customerDeliveryNote));
-                         
-      if (hasParentTransaction) return;
+      // Check if this invoice is linked to a source BR/BL in EITHER relationship direction.
+      // Invoices created from BR/BL must not record duplicate purchase/sales price history.
+      bool hasLinkedSourceTransaction = await _context.DocumentDocumentRelationships
+          .AnyAsync(r =>
+              (r.ChildDocumentId == doc.Id && r.ParentDocument != null && !r.ParentDocument.IsDeleted &&
+               (r.ParentDocument.Type == DocumentTypes.supplierReceipt || r.ParentDocument.Type == DocumentTypes.customerDeliveryNote))
+              ||
+              (r.ParentDocumentId == doc.Id && r.ChildDocument != null && !r.ChildDocument.IsDeleted &&
+               (r.ChildDocument.Type == DocumentTypes.supplierReceipt || r.ChildDocument.Type == DocumentTypes.customerDeliveryNote)));
+
+      if (hasLinkedSourceTransaction) return;
 
       // Clear existing history for this document (for updates)
       var existingPurchaseHistory = await _context.PurchasePriceHistories
@@ -3145,6 +3414,15 @@ namespace ms.webapp.api.acya.api.Controllers
           .Where(dm => dm.DocumentId == doc.Id)
           .ToListAsync();
 
+      var affectedPurchaseArticleIds = new HashSet<int>();
+      if (previousArticleIds != null)
+      {
+          foreach (var prevArtId in previousArticleIds)
+          {
+              if (prevArtId > 0) affectedPurchaseArticleIds.Add(prevArtId);
+          }
+      }
+
       foreach (var dm in merchandises.Where(m => m.Type == LineType.Merchandise))
       {
           int articleId = dm.Merchandise?.ArticleId ?? 0;
@@ -3152,6 +3430,8 @@ namespace ms.webapp.api.acya.api.Controllers
 
           if (doc.Type == DocumentTypes.supplierReceipt || doc.Type == DocumentTypes.supplierInvoice)
           {
+              affectedPurchaseArticleIds.Add(articleId);
+
               var history = new PurchasePriceHistory
               {
                   ArticleId = articleId,
@@ -3165,15 +3445,6 @@ namespace ms.webapp.api.acya.api.Controllers
                   IsDeleted = false
               };
               _context.PurchasePriceHistories.Add(history);
-
-              // §5.16 — Mettre à jour le dernier prix d'achat sur l'article
-              var article = await _context.Articles.FindAsync(articleId);
-              if (article != null && dm.Quantity > 0)
-              {
-                  // On stocke le prix TTC (ou HT selon le besoin, ici l'entité semble attendre TTC par convention dans ACYA)
-                  article.LastPurchasePriceTTC = (double)(dm.CostTTC / dm.Quantity);
-                  _context.Entry(article).State = EntityState.Modified;
-              }
           }
           else if (doc.Type == DocumentTypes.customerDeliveryNote || doc.Type == DocumentTypes.customerInvoice)
           {
@@ -3192,6 +3463,16 @@ namespace ms.webapp.api.acya.api.Controllers
               _context.SalesPriceHistories.Add(history);
           }
       }
+
+      // Phase 5 (Wave 1): Chronologically recompute Article.LastPurchasePriceTTC across all valid
+      // non-deleted purchase documents for all affected articles (including removed lines).
+      if ((doc.Type == DocumentTypes.supplierReceipt || doc.Type == DocumentTypes.supplierInvoice)
+          && affectedPurchaseArticleIds.Count > 0)
+      {
+          await ms.webapp.api.acya.api.Services.SupplierInvoiceUpdateService
+              .RecomputeArticleLastPurchasePricesAsync(affectedPurchaseArticleIds, _context);
+      }
+
       await _context.SaveChangesAsync();
     }
     #endregion

@@ -63,6 +63,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePermissionGuard } from '@/hooks/use-permission-guard';
+import { evaluateSupplierInvoiceEditEligibility } from '@/lib/supplier-invoice-edit';
 // NOTE: useAuthStore is no longer needed here — permissions are now handled by usePermissionGuard
 
 // Hooks & Services
@@ -1812,6 +1813,40 @@ export default function PurchasesPage() {
                                           <Edit className="w-4 h-4 text-slate-500" /> Modifier BR
                                         </DropdownMenuItem>
                                       )}
+
+                                      {/* Edit action — supplier invoices (Wave 2: gated by purchases.canUpdate & eligibility rules) */}
+                                      {activeTab === 'invoice' && hasPermission('purchases', 'canUpdate') && (() => {
+                                        const linkedChildren =
+                                          parentsWithChildren?.find((r) => r.parentDocument?.id === item.id)?.childDocuments || [];
+                                        const eligibility = evaluateSupplierInvoiceEditEligibility(item, linkedChildren);
+
+                                        if (eligibility.canEdit) {
+                                          return (
+                                            <DropdownMenuItem
+                                              onClick={() => router.push(`/purchases/invoice/${item.id}/edit`)}
+                                              className="gap-2 font-bold text-slate-800 cursor-pointer"
+                                            >
+                                              <Edit className="w-4 h-4 text-slate-500" /> Modifier
+                                            </DropdownMenuItem>
+                                          );
+                                        }
+
+                                        return (
+                                          <div
+                                            title={eligibility.blockMessage || 'Modification non autorisée pour cette facture.'}
+                                            className="cursor-not-allowed"
+                                          >
+                                            <DropdownMenuItem
+                                              disabled
+                                              className="gap-2 font-bold text-slate-400 opacity-60 cursor-not-allowed"
+                                            >
+                                              <Edit className="w-4 h-4 text-slate-400" />
+                                              <span>Modifier</span>
+                                              <Lock className="w-3.5 h-3.5 ml-auto text-slate-400" />
+                                            </DropdownMenuItem>
+                                          </div>
+                                        );
+                                      })()}
 
 
                                       <DropdownMenuItem
