@@ -18,7 +18,7 @@ import { DataImportDialog } from '@/components/shared/data-import-dialog';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { getBaseApiUrl } from '@/lib/axios';
+import { importService } from '@/services/components/import.service';
 import { cn } from '@/lib/utils';
 import { useSearchParams } from 'next/navigation';
 
@@ -125,19 +125,7 @@ export function ParamsTab() {
 
   const handleExport = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`${getBaseApiUrl()}Reports/settings/export`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      if (!response.ok) {
-        throw new Error('Erreur lors de l\'exportation');
-      }
-
-      const blob = await response.blob();
+      const blob = await importService.exportSettingsExcel();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -150,10 +138,27 @@ export function ParamsTab() {
       toast.success('Export réussi', {
         description: 'Le fichier Excel a été téléchargé avec succès.'
       });
-    } catch (error) {
-      toast.error('Erreur', {
-        description: 'Une erreur est survenue lors de l\'exportation des paramètres.'
-      });
+    } catch (error: unknown) {
+      const status =
+        typeof error === 'object' &&
+        error !== null &&
+        'response' in error &&
+        typeof (error as { response?: { status?: number } }).response?.status === 'number'
+          ? (error as { response: { status: number } }).response.status
+          : undefined;
+      if (status === 401) {
+        toast.error('Session expirée', {
+          description: 'Veuillez vous reconnecter pour exporter les paramètres.'
+        });
+      } else if (status === 403) {
+        toast.error('Accès refusé', {
+          description: 'Vous ne disposez pas des permissions nécessaires pour exporter les paramètres.'
+        });
+      } else {
+        toast.error('Erreur', {
+          description: 'Une erreur est survenue lors de l\'exportation des paramètres.'
+        });
+      }
     }
   };
 

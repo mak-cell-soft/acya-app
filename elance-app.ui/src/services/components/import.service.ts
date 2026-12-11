@@ -49,5 +49,13 @@ export const importService = {
       }
     });
     return response.data;
+  },
+
+  exportSettingsExcel: async (): Promise<Blob> => {
+    const response = await api.get<Blob>('/Reports/settings/export', {
+      params: { format: 'xlsx' },
+      responseType: 'blob'
+    });
+    return response.data;
   }
 };
