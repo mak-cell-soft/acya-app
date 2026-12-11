@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { useQuery } from '@tanstack/react-query';
 import { useSites } from '@/hooks/use-enterprise';
 import { useArticles } from '@/hooks/use-articles';
@@ -57,14 +58,6 @@ export function StockTimelinePanel() {
     staleTime: 60000 // 1 minute cache
   });
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   // Filters State
   const [selectedSiteId, setSelectedSiteId] = useState<string>('');

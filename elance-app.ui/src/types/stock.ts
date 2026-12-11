@@ -121,6 +121,7 @@ export interface StockTransferDetails {
   refPaquet?: string;
   quantity: number;
   unit: string;
+  isWood?: boolean;
   confirmationCode?: string;
   vehicleSerialNumber?: string;
   transporter?: string;

@@ -237,4 +237,24 @@ describe('invoice-math fixed-point BigInt engine', () => {
     expect(millimesToNumber(estMax.netHtMillimes)).toBe(0);
     expect(millimesToNumber(estMax.estimatedNetTtcMillimes)).toBe(0);
   });
+
+  it('enforces integer-only partial BL invoicing for all 9 integer units and allows decimals for all 7 decimal units', () => {
+    const integerUnits = ['PCS', 'SAC', 'BIGBAG', 'PALETTE', 'BOITE', 'CARTON', 'BIDON', 'SEAU', 'ROULEAU'];
+    const decimalUnits = ['T', 'KG', 'Q', 'M3', 'M2', 'ML', 'L'];
+
+    for (const unit of integerUnits) {
+      // Fractional quantity must be rejected
+      expect(validateLineQuantityInput('1.5', 10, unit).valid).toBe(false);
+      // Whole quantity must be accepted
+      expect(validateLineQuantityInput('3', 10, unit).valid).toBe(true);
+    }
+
+    for (const unit of decimalUnits) {
+      // Fractional quantity must be accepted
+      expect(validateLineQuantityInput('12.5', 25, unit).valid).toBe(true);
+      expect(validateLineQuantityInput('0.25', 25, unit).valid).toBe(true);
+      // Over-remaining still rejected
+      expect(validateLineQuantityInput('25.5', 25, unit).valid).toBe(false);
+    }
+  });
 });

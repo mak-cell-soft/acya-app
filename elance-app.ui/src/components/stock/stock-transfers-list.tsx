@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { useRouter } from 'next/navigation';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { useStockTransfersSearch } from '@/hooks/use-stock';
@@ -66,14 +67,6 @@ export function StockTransfersList() {
     return Number(user.defaultSiteId) === Number(tr.originSiteId);
   };
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   // Filter & pagination state (server-backed)
   const [referenceInput, setReferenceInput] = useState('');

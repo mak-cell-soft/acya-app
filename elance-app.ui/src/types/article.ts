@@ -1,8 +1,20 @@
 export enum QuantityUnits {
-  m3 = 'M3 - Mètre 3',
-  m2 = 'M2 - Mètre 2',
-  ml = 'ML - Mètre Linéaire',
-  pcs = 'PCS - Pièces'
+  pcs = 'PCS - Pièce',
+  m3 = 'M3 - Mètre cube',
+  m2 = 'M2 - Mètre carré',
+  ml = 'ML - Mètre linéaire',
+  t = 'T - Tonne',
+  kg = 'KG - Kilogramme',
+  q = 'Q - Quintal',
+  sac = 'SAC - Sac',
+  bigbag = 'BIGBAG - Big Bag',
+  palette = 'PALETTE - Palette',
+  boite = 'BOITE - Boîte',
+  carton = 'CARTON - Carton',
+  l = 'L - Litre',
+  bidon = 'BIDON - Bidon',
+  seau = 'SEAU - Seau',
+  rouleau = 'ROULEAU - Rouleau',
 }
 
 export interface AppVariable {

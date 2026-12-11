@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import {
   X,
   Printer,
@@ -108,15 +109,6 @@ export function DocumentDetailDrawer({
   };
 
   const stampAmount = doc?.taxe ? parseFloat(doc.taxe.value || '0') : 0;
-
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   // Map doc type to readable name & styling classes
   const getDocTypeInfo = (type: DocumentTypes) => {

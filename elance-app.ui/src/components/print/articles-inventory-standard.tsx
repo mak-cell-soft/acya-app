@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { Article } from '@/types/article';
 import { Enterprise } from '@/types/settings';
 import { PrintLocale } from '@/hooks/use-print-locale';
@@ -80,19 +81,6 @@ export function ArticlesInventoryStandard({
     total,
   }));
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 =
-      unit?.toUpperCase().includes('M3') ||
-      unit?.toUpperCase().includes('MÈTRE 3') ||
-      unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', {
-        minimumFractionDigits: 3,
-        maximumFractionDigits: 3,
-      });
-    }
-    return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  };
 
   const getStatusBadge = (currentStock: number, minQty: number) => {
     if (currentStock <= 0) {

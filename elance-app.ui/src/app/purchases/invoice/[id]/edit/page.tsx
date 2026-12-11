@@ -279,7 +279,7 @@ export function EditSupplierInvoicePageContent() {
             isWoodArticle: isWood,
             isGlassArticle: isGlass,
             glassInputs: { nbpieces: 1, height: qty || 1, width: 1 },
-            packagereference: m.packagereference || (m.article?.categoryid === 1 ? '' : 'Standard'),
+            packagereference: m.packagereference || (m.article?.iswood ? '' : 'Standard'),
             isinvoicible: m.isinvoicible ?? true,
             allownegativstock: m.allownegativstock ?? false,
             transporter_id: m.transporter_id ?? null,
@@ -504,7 +504,7 @@ export function EditSupplierInvoicePageContent() {
       isWoodArticle: isWood,
       isGlassArticle: isGlass,
       glassInputs: newRowGlassInputs,
-      packagereference: newRowPackageRef.trim() || (selectedNewArticle.categoryid === 1 ? '' : 'Standard'),
+      packagereference: newRowPackageRef.trim() || (selectedNewArticle.iswood ? '' : 'Standard'),
       isinvoicible: true,
       allownegativstock: false,
       tva_percentage: tvaPct,
@@ -725,7 +725,7 @@ export function EditSupplierInvoicePageContent() {
           baseItem.article = r.selectedArticle;
           baseItem.lisoflengths = r.listLengths;
           baseItem.packagereference =
-            r.packagereference.trim() || (r.selectedArticle?.categoryid === 1 ? '' : 'Standard');
+            r.packagereference.trim() || (r.selectedArticle?.iswood ? '' : 'Standard');
           baseItem.isinvoicible = r.isinvoicible;
           baseItem.allownegativstock = r.allownegativstock;
           baseItem.ismergedwith = false;

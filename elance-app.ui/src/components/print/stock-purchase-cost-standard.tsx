@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { Enterprise } from '@/types/settings';
 import * as utils from './print-utils';
 import defaultAr from '@/locales/print-ar.json';
@@ -58,19 +59,6 @@ export function StockPurchaseCostStandard({
 
   const varianceValue = totalLastPurchaseValue - totalCmpValue;
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 =
-      unit?.toUpperCase().includes('M3') ||
-      unit?.toUpperCase().includes('MÈTRE 3') ||
-      unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', {
-        minimumFractionDigits: 3,
-        maximumFractionDigits: 3,
-      });
-    }
-    return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  };
 
   const isFiltered = Boolean(filterInfo.searchQuery && filterInfo.searchQuery.trim() !== '');
 

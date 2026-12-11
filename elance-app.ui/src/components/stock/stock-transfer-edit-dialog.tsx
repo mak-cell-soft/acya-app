@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/use-auth-store';
 import { useTransporters } from '@/hooks/use-transporters';
@@ -115,14 +116,6 @@ export function StockTransferEditDialog({
   // State to trigger printing
   const [printData, setPrintData] = useState<{ transfer: StockTransferInfo; details: any[] } | null>(null);
 
-  // Helper format
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    }
-    return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  };
 
   // Load authoritative transfer details from backend when dialog opens
   useEffect(() => {
@@ -149,7 +142,7 @@ export function StockTransferEditDialog({
 
         // Map merchandise rows
         const mappedRows: EditMerchandiseRow[] = (details || []).map((d: any, index: number) => {
-          const isWood = d.unit?.toUpperCase().includes('M3') || d.unit?.toUpperCase().includes('MÈTRE 3') || !!d.exitDocLengths?.length;
+          const isWood = typeof d.isWood === 'boolean' ? d.isWood : !!d.exitDocLengths?.length;
           
           const mappedLengths: ListOfLength[] = (d.exitDocLengths || []).map((len: any) => ({
             id: len.id,

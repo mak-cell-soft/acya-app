@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { useNotifications } from '@/hooks/use-notifications';
 import { stockService } from '@/services/components/stock.service';
 import { useQueryClient } from '@tanstack/react-query';
@@ -45,14 +46,6 @@ export function GlobalTransferConfirmDialog() {
     dismissNotification 
   } = useNotifications();
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   // State
   const [details, setDetails] = useState<any[]>([]);

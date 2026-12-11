@@ -233,7 +233,7 @@ export function getStandardPrintStyles(): string {
 
     .col-code { width: 8mm; }
     .col-designation { width: auto; text-align: left !important; }
-    .col-unit { width: 10mm; }
+    .col-unit { width: 15mm; white-space: nowrap; }
     .col-qty { width: 15mm; }
     .col-price { width: 18mm; }
     .col-tva { width: 10mm; }
@@ -698,8 +698,8 @@ export function getLightPrintStyles(): string {
     }
 
     .col-code { width: 6%; }
-    .col-designation { width: 44%; }
-    .col-unit { width: 8%; text-align: center !important; }
+    .col-designation { width: 42%; }
+    .col-unit { width: 10%; text-align: center !important; white-space: nowrap; }
     .col-qty { width: 10%; }
     .col-price { width: 11%; }
     .col-tva { width: 6%; text-align: center !important; }

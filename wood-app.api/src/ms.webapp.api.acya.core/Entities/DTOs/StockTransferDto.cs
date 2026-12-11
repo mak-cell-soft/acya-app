@@ -98,6 +98,7 @@ namespace ms.webapp.api.acya.core.Entities.DTOs
     public string? Width { get; set; }
     public double Quantity { get; set; }
     public string? Unit { get; set; }
+    public bool IsWood { get; set; }
     public double? TotalWeight { get; set; }
     public string? ConfirmationCode { get; set; }
     public string? VehicleSerialNumber { get; set; }

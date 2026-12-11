@@ -2,6 +2,9 @@ import React from 'react';
 import { Stock } from '@/types/stock';
 import { Enterprise } from '@/types/settings';
 import { WoodStockDetailsResult } from '@/lib/wood-stock-utils';
+import { formatQuantity } from '@/lib/measurement-units';
+
+export { formatQuantity };
 
 interface StockPrintLabelProps {
   stock: Stock;
@@ -10,18 +13,9 @@ interface StockPrintLabelProps {
   copyNumber: number;
 }
 
-export function formatQuantity(qty: number, unit?: string | null): string {
-  const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-  if (isM3) {
-    return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-  } else {
-    return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  }
-}
-
 export function StockPrintLabel({ stock, woodDetails, enterprise, copyNumber }: StockPrintLabelProps) {
   const article = stock.merchandise?.article;
-  const isWood = article?.iswood || article?.categoryid === 1 || !!woodDetails;
+  const isWood = !!article?.iswood || !!woodDetails;
   const fullArticle = woodDetails?.fullArticle;
   const lengthsList = woodDetails?.details || [];
   const totals = woodDetails?.totals || { pieces: 0, volume: 0 };

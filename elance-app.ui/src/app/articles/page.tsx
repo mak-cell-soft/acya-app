@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { DashboardLayout } from '@/components/shared/dashboard-layout';
@@ -113,16 +114,6 @@ export default function ArticlesPage() {
     return selectedSubCategory;
   }, [selectedSubCategory, categories]);
   const deleteArticle = useDeleteArticle();
-
-  // Helper to format stock quantities depending on their unit type (e.g. cubic meters M3 need 3 decimals precision)
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   // Group and sum stock quantities by article ID to easily look them up when rendering the "Aperçu Stock" detail panel
   const stockMap = useMemo(() => {

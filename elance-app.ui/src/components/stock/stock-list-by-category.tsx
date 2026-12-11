@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useQueryClient } from '@tanstack/react-query';
 import { useStockAll } from '@/hooks/use-stock';
@@ -71,14 +72,6 @@ export function StockListByCategory() {
   const [printingStockId, setPrintingStockId] = useState<number | null>(null);
   const [isPrintingInventory, setIsPrintingInventory] = useState<boolean>(false);
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   // Search and status input filtering
   const [searchQuery, setSearchQuery] = useState('');
@@ -292,7 +285,7 @@ export function StockListByCategory() {
   const handlePrintStock = async (stock: Stock) => {
     setPrintingStockId(stock.id);
     try {
-      const isWood = stock.merchandise?.article?.iswood || stock.merchandise?.article?.categoryid === 1;
+      const isWood = !!stock.merchandise?.article?.iswood;
       let woodDetails: WoodStockDetailsResult | null = null;
       if (isWood) {
         woodDetails = await fetchWoodStockDetails(stock);

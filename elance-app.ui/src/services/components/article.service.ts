@@ -44,5 +44,10 @@ export const articleService = {
   getCatalogHistory: async (id: number) => {
     const response = await api.get(`/Article/${id}/catalog-history`);
     return response.data;
+  },
+
+  getUnits: async () => {
+    const response = await api.get('/Article/units');
+    return response.data;
   }
 };

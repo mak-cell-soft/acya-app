@@ -244,8 +244,83 @@ namespace ms.webapp.api.acya.Services
                     }
 
                     var article = await _context.Articles.FirstOrDefaultAsync(x => x.Reference == item.Reference && !x.IsDeleted);
-                    bool isNew = false;
-                    
+                    bool isNew = article == null;
+
+                    // Validate and normalize measurement unit before persisting
+                    var articleType = article?.Type ?? ArticleType.Merchandise;
+                    string? resolvedUnit;
+                    bool unitExplicitlyChanged = false;
+
+                    if (articleType != ArticleType.Service && item.IsWood)
+                    {
+                        resolvedUnit = "M3";
+                        if (!isNew)
+                        {
+                            var existingNorm = MeasurementUnits.TryNormalizeAny(article!.Unit, out var en)
+                                ? en
+                                : (article.Unit?.Trim() ?? string.Empty);
+                            unitExplicitlyChanged = !string.Equals(resolvedUnit, existingNorm, StringComparison.OrdinalIgnoreCase);
+                        }
+                    }
+                    else if (string.IsNullOrWhiteSpace(item.Unit))
+                    {
+                        // On update, preserve existing unit (including legacy values) if omitted
+                        resolvedUnit = isNew
+                            ? MeasurementUnits.GetDefaultUnit(articleType, item.IsWood)
+                            : article!.Unit;
+                    }
+                    else if (!isNew && string.Equals(item.Unit.Trim(), article!.Unit?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Preserve existing legacy value unchanged when not explicitly modified
+                        resolvedUnit = article.Unit;
+                    }
+                    else if (MeasurementUnits.TryNormalize(item.Unit, articleType, out var normalizedImportUnit))
+                    {
+                        resolvedUnit = normalizedImportUnit;
+                        if (!isNew)
+                        {
+                            var existingNorm = MeasurementUnits.TryNormalizeAny(article!.Unit, out var en)
+                                ? en
+                                : (article.Unit?.Trim() ?? string.Empty);
+                            unitExplicitlyChanged = !string.Equals(resolvedUnit, existingNorm, StringComparison.OrdinalIgnoreCase);
+                        }
+                    }
+                    else
+                    {
+                        report.Errors.Add(new ImportError
+                        {
+                            RowIndex = rowIndex,
+                            Message = $"Ligne {rowIndex} (Réf. {item.Reference}) : Unité de mesure non reconnue '{item.Unit}'."
+                        });
+                        continue;
+                    }
+
+                    if (!isNew && (unitExplicitlyChanged || article!.IsWood != item.IsWood))
+                    {
+                        var merchIds = await _context.Merchandises
+                            .Where(m => m.ArticleId == article!.Id)
+                            .Select(m => m.Id)
+                            .ToListAsync();
+
+                        bool hasHistory =
+                            (merchIds.Count > 0 && (
+                                await _context.DocumentMerchandises.AnyAsync(dm => dm.MerchandiseId.HasValue && merchIds.Contains(dm.MerchandiseId.Value)) ||
+                                await _context.Stocks.AnyAsync(s => merchIds.Contains(s.MerchandiseId))
+                            )) ||
+                            await _context.PurchasePriceHistories.AnyAsync(p => p.ArticleId == article!.Id) ||
+                            await _context.SalesPriceHistories.AnyAsync(s => s.ArticleId == article!.Id);
+
+                        if (hasHistory)
+                        {
+                            report.Errors.Add(new ImportError
+                            {
+                                RowIndex = rowIndex,
+                                Message = $"Ligne {rowIndex} (Réf. {item.Reference}) : Impossible de modifier l'unité ou le type bois d'un article ayant déjà un historique."
+                            });
+                            continue;
+                        }
+                    }
+
                     if (article == null)
                     {
                         article = new Article
@@ -255,7 +330,6 @@ namespace ms.webapp.api.acya.Services
                             IsDeleted = false
                         };
                         _context.Articles.Add(article);
-                        isNew = true;
                     }
 
                     article.Description = item.Description;
@@ -265,7 +339,7 @@ namespace ms.webapp.api.acya.Services
                     article.TvaId = tva.Id;
                     article.ThicknessId = thicknessId;
                     article.WidthId = widthId;
-                    article.Unit = item.Unit;
+                    article.Unit = resolvedUnit;
                     article.SellPriceHT = item.SellPriceHT;
                     var normalizedArticleTva = item.TvaRate > 0 && item.TvaRate < 1 ? Math.Round(item.TvaRate * 100, 2) : item.TvaRate;
                     article.SellPriceTTC = item.SellPriceHT * (1 + (normalizedArticleTva > 0 ? normalizedArticleTva : (tva.Value ?? 0)) / 100.0);

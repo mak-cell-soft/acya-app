@@ -1,4 +1,9 @@
 import { Document, DocumentTypes } from '@/types/document';
+import {
+  formatQuantity as formatCentralQuantity,
+  isIntegerUnit,
+  normalizeUnitCode,
+} from '@/lib/measurement-units';
 
 /**
  * Formats a date into the DD/MM/YY format (common in Tunisian business documents).
@@ -22,24 +27,34 @@ export function formatNumber(value: number | undefined | null): string {
 }
 
 /**
- * Formats line quantities based on the unit of measure.
- * Wood measurements (M3, M2) require full 3-decimal precision.
- * Integer count units (PCS, Units) are printed as integers if they have no decimal part.
+ * Formats line quantities based on the centralized measurement unit repository.
+ * Volume/surface units (M3, M2) require full 3-decimal precision.
+ * Integer units (PCS, SAC, BIGBAG, ...) are printed as whole numbers when exact.
  */
 export function formatQuantity(quantity: number | undefined, unit: string | undefined): string {
   if (quantity === undefined || quantity === null) return '0,000';
-  
-  const unitUpper = unit?.toUpperCase() || '';
-  if (unitUpper === 'M2' || unitUpper === 'M3' || unitUpper === 'MÈTRE 3' || unitUpper === 'METRE 3') {
+
+  const unitUpper = normalizeUnitCode(unit);
+  if (
+    unitUpper === 'M2' ||
+    unitUpper === 'M3' ||
+    unitUpper.includes('M3') ||
+    unitUpper === 'MÈTRE 3' ||
+    unitUpper === 'METRE 3'
+  ) {
     return formatNumber(quantity);
   }
 
-  // If it has no fractional part, display as a whole number
+  if (isIntegerUnit(unitUpper) && quantity % 1 === 0) {
+    return quantity.toString();
+  }
+
+  // If a decimal unit has no fractional part (e.g. 10 T), print cleanly as whole number
   if (quantity % 1 === 0) {
     return quantity.toString();
   }
 
-  return formatNumber(quantity);
+  return formatCentralQuantity(quantity, unit);
 }
 
 /**

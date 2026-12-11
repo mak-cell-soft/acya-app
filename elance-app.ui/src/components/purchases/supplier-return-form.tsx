@@ -393,7 +393,7 @@ export function SupplierReturnForm({ editDocumentId }: SupplierReturnFormProps) 
         isGlassArticle: isGlass,
         tva_percentage: tvaRate,
         description: article.description || '',
-        packagereference: article.categoryid === 1 ? '' : 'Standard',
+        packagereference: article.iswood ? '' : 'Standard',
         allownegativstock: false,
         unit_price_ht: article.lastpurchaseprice_ttc ? Number(article.lastpurchaseprice_ttc) : 0
       };
@@ -499,7 +499,7 @@ export function SupplierReturnForm({ editDocumentId }: SupplierReturnFormProps) 
         isdeleted: false,
         article: r.selectedArticle,
         lisoflengths: r.listLengths,
-        packagereference: r.packagereference.trim() || (r.selectedArticle?.categoryid === 1 ? '' : 'Standard'),
+        packagereference: r.packagereference.trim() || (r.selectedArticle?.iswood ? '' : 'Standard'),
         isinvoicible: r.isinvoicible,
         allownegativstock: r.allownegativstock,
         ismergedwith: false

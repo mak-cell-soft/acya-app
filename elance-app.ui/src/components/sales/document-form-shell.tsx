@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePermissionGuard } from '@/hooks/use-permission-guard';
@@ -585,15 +586,6 @@ export function DocumentFormShell({ docType, title, subtitle, editDocumentId }: 
       });
   }, [selectedCustomer]);
 
-  // Helper to format quantity based on unit
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-TN', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-TN', { maximumFractionDigits: 3 });
-    }
-  };
 
   // Helper to compute unit price TTC for display on article information row
   const getRowUnitPriceTtc = (row: MerchandRow): string | null => {
@@ -2693,22 +2685,7 @@ export function DocumentFormShell({ docType, title, subtitle, editDocumentId }: 
 
                           {/* Quantity */}
                           <td className="p-4 text-center">
-                            {row.isGlassArticle ? (
-                              <div className="flex items-center gap-1.5 justify-center">
-                                <div className="h-10 px-3 flex items-center justify-center font-bold text-corp-blue-900 bg-corp-blue-50 rounded-xl border border-corp-blue-100 min-w-20">
-                                  {row.quantity.toFixed(3)} M²
-                                </div>
-                                <Button
-                                  variant="outline"
-                                  size="icon"
-                                  className="h-9 w-9 border-corp-blue-100 text-corp-blue-600 hover:bg-corp-blue-100 disabled:opacity-50 disabled:pointer-events-none"
-                                  onClick={() => openGlassSurface(index)}
-                                  disabled={isQuantityDisabled}
-                                >
-                                  <PlusCircle className="w-4 h-4 text-corp-blue-600" />
-                                </Button>
-                              </div>
-                            ) : row.isWoodArticle ? (
+                            {row.isWoodArticle ? (
                               <div className="flex items-center gap-1.5 justify-center">
                                 <div className="h-10 px-3 flex items-center justify-center font-bold text-corp-blue-900 bg-corp-blue-50 rounded-xl border border-corp-blue-100 min-w-20">
                                   {row.quantity.toFixed(3)} M³
@@ -2724,18 +2701,34 @@ export function DocumentFormShell({ docType, title, subtitle, editDocumentId }: 
                                 </Button>
                               </div>
                             ) : (
-                              <Input
-                                type="number"
-                                min="0"
-                                className="h-10 rounded-xl text-center font-bold border-corp-blue-50 focus:ring-corp-blue-600 bg-sand-50/40 text-corp-blue-900 max-w-28 mx-auto disabled:opacity-50 disabled:bg-sand-100/50"
-                                value={row.quantity || ''}
-                                onChange={(e) => {
-                                  const val = parseFloat(e.target.value) || 0;
-                                  handleRowFieldChange(index, 'quantity', val < 0 ? 0 : val);
-                                }}
-                                placeholder="0"
-                                disabled={isQuantityDisabled}
-                              />
+                              <div className="flex items-center gap-1.5 justify-center">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="h-10 rounded-xl text-center font-bold border-corp-blue-50 focus:ring-corp-blue-600 bg-sand-50/40 text-corp-blue-900 max-w-28 mx-auto disabled:opacity-50 disabled:bg-sand-100/50"
+                                  value={row.quantity || ''}
+                                  onChange={(e) => {
+                                    const val = parseFloat(e.target.value) || 0;
+                                    handleRowFieldChange(index, 'quantity', val < 0 ? 0 : val);
+                                  }}
+                                  placeholder="0"
+                                  disabled={isQuantityDisabled}
+                                />
+                                {row.isGlassArticle && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    title="Calculateur de surface (optionnel)"
+                                    className="h-9 w-9 shrink-0 border-corp-blue-100 text-corp-blue-600 hover:bg-corp-blue-100 disabled:opacity-50 disabled:pointer-events-none"
+                                    onClick={() => openGlassSurface(index)}
+                                    disabled={isQuantityDisabled}
+                                  >
+                                    <PlusCircle className="w-4 h-4 text-corp-blue-600" />
+                                  </Button>
+                                )}
+                              </div>
                             )}
                           </td>
 

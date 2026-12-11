@@ -394,7 +394,7 @@ function NewSupplierInvoicePageContent() {
     }
 
     const isBb = newRowArticle.subcategory?.reference?.toUpperCase() === 'BB';
-    if ((newRowArticle.categoryid === 1 || newRowArticle.iswood) && !isBb && !newRowPackageReference.trim()) {
+    if (newRowArticle.iswood && !isBb && !newRowPackageReference.trim()) {
       toast.error("Veuillez renseigner ou générer la Référence Colis/Paquet pour cet article Bois.");
       return;
     }
@@ -419,7 +419,7 @@ function NewSupplierInvoicePageContent() {
       isWoodArticle: isWood,
       isGlassArticle: newRowArticle.unit?.toUpperCase() === 'M2',
       glassInputs: newRowGlassInputs,
-      packagereference: newRowPackageReference.trim() || (newRowArticle.categoryid === 1 ? '' : 'Standard'),
+      packagereference: newRowPackageReference.trim() || (newRowArticle.iswood ? '' : 'Standard'),
       isinvoicible: newRowIsInvoiceable,
       allownegativstock: newRowAllowNegativeStock,
       tva_percentage: tvaValPercent
@@ -688,7 +688,7 @@ function NewSupplierInvoicePageContent() {
         return false;
       }
       const isRowBb = r.selectedArticle?.subcategory?.reference?.toUpperCase() === 'BB';
-      if (r.line_type === LineType.Merchandise && (r.selectedArticle?.categoryid === 1 || r.selectedArticle?.iswood) && !isRowBb && !r.packagereference.trim()) {
+      if (r.line_type === LineType.Merchandise && r.selectedArticle?.iswood && !isRowBb && !r.packagereference.trim()) {
         toast.error(`Veuillez renseigner la Référence Colis/Paquet pour la ligne ${i + 1} (requis pour les articles Bois).`);
         return false;
       }
@@ -731,7 +731,7 @@ function NewSupplierInvoicePageContent() {
         } else {
           item.article = r.selectedArticle;
           item.lisoflengths = r.listLengths;
-          item.packagereference = r.packagereference.trim() || (r.selectedArticle?.categoryid === 1 ? '' : 'Standard');
+          item.packagereference = r.packagereference.trim() || (r.selectedArticle?.iswood ? '' : 'Standard');
           item.isinvoicible = r.isinvoicible;
           item.allownegativstock = r.allownegativstock;
           item.ismergedwith = false;
@@ -1268,7 +1268,7 @@ function NewSupplierInvoicePageContent() {
               {/* Package/Colis Reference */}
               <div className="space-y-1.5 relative md:col-span-1">
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block font-mono">
-                  Référence Colis/Paquet {(!newRowArticle || (newRowArticle.categoryid === 1 && newRowArticle.subcategory?.reference?.toUpperCase() !== 'BB')) && '*'}
+                  Référence Colis/Paquet {(!newRowArticle || (newRowArticle.iswood && newRowArticle.subcategory?.reference?.toUpperCase() !== 'BB')) && '*'}
                 </label>
                 <div className="relative">
                   <Input
@@ -1319,16 +1319,7 @@ function NewSupplierInvoicePageContent() {
               {/* Quantity */}
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block font-mono">Quantité / Vol M³ / Surf M² *</label>
-                {newRowArticle?.unit?.toUpperCase() === 'M2' ? (
-                  <Button
-                    type="button"
-                    onClick={() => handleOpenGlassSurface(null)}
-                    className="w-full h-10 bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-amber-900/15 rounded-xl font-bold gap-2 text-xs flex items-center justify-center transition-all"
-                  >
-                    <LayoutGrid className="w-4 h-4" />
-                    {newRowQuantity > 0 ? `${newRowQuantity.toFixed(3)} M²` : "Surface Verre"}
-                  </Button>
-                ) : newRowArticle?.iswood ? (
+                {newRowArticle?.iswood ? (
                   <Button
                     type="button"
                     onClick={() => handleOpenWoodLengths(null)}
@@ -1338,14 +1329,28 @@ function NewSupplierInvoicePageContent() {
                     {newRowQuantity > 0 ? `${newRowQuantity.toFixed(3)} M³` : "Longueurs Bois"}
                   </Button>
                 ) : (
-                  <Input
-                    type="number"
-                    step="0.01"
-                    className="h-10 rounded-xl border-slate-200 focus:ring-amber-900 text-xs font-bold text-slate-900 bg-slate-50/50 font-mono"
-                    value={newRowQuantity || ''}
-                    onChange={(e) => setNewRowQuantity(parseFloat(e.target.value) || 0)}
-                    placeholder="0"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      step="any"
+                      className="h-10 rounded-xl border-slate-200 focus:ring-amber-900 text-xs font-bold text-slate-900 bg-slate-50/50 font-mono"
+                      value={newRowQuantity || ''}
+                      onChange={(e) => setNewRowQuantity(parseFloat(e.target.value) || 0)}
+                      placeholder="0"
+                    />
+                    {newRowArticle?.unit?.toUpperCase() === 'M2' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        title="Calculateur de surface (optionnel)"
+                        onClick={() => handleOpenGlassSurface(null)}
+                        className="h-10 w-10 shrink-0 bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-amber-900/15 rounded-xl"
+                      >
+                        <LayoutGrid className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1561,16 +1566,7 @@ function NewSupplierInvoicePageContent() {
                               )}
                             </td>
                             <td className="p-3">
-                              {row.isGlassArticle ? (
-                                <Button
-                                  type="button"
-                                  onClick={() => handleOpenGlassSurface(idx)}
-                                  className="w-full h-8 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-900/10 rounded-lg font-bold gap-1 text-[11px] flex items-center justify-center transition-all font-mono"
-                                >
-                                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-                                  {row.quantity.toFixed(3)}
-                                </Button>
-                              ) : row.isWoodArticle ? (
+                              {row.isWoodArticle ? (
                                 <Button
                                   type="button"
                                   onClick={() => handleOpenWoodLengths(idx)}
@@ -1582,7 +1578,21 @@ function NewSupplierInvoicePageContent() {
                               ) : isTransport ? (
                                 <span className="font-mono font-bold text-slate-700">1</span>
                               ) : (
-                                <span className="font-mono font-bold text-slate-900 text-[13px]">{row.quantity.toFixed(3)}</span>
+                                <div className="flex items-center gap-1 justify-center">
+                                  <span className="font-mono font-bold text-slate-900 text-[13px]">{row.quantity.toFixed(3)}</span>
+                                  {row.isGlassArticle && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      title="Calculateur de surface (optionnel)"
+                                      onClick={() => handleOpenGlassSurface(idx)}
+                                      className="h-7 w-7 text-amber-800 hover:bg-amber-50"
+                                    >
+                                      <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                                    </Button>
+                                  )}
+                                </div>
                               )}
                             </td>
                             <td className="p-3">

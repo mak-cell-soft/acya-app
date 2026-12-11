@@ -190,12 +190,13 @@ namespace ms.webapp.api.acya.api.Services.PdfTemplates
             {
                 table.ColumnsDefinition(columns =>
                 {
-                    columns.ConstantColumn(80);
+                    columns.ConstantColumn(75);
                     columns.RelativeColumn(3);
-                    columns.RelativeColumn();
-                    columns.RelativeColumn();
-                    columns.RelativeColumn();
-                    columns.RelativeColumn();
+                    columns.RelativeColumn(1);
+                    columns.ConstantColumn(54);
+                    columns.RelativeColumn(1.1f);
+                    columns.RelativeColumn(1);
+                    columns.RelativeColumn(1.2f);
                 });
 
                 table.Header(header =>
@@ -203,6 +204,7 @@ namespace ms.webapp.api.acya.api.Services.PdfTemplates
                     header.Cell().Element(CellStyle).Text("Référence");
                     header.Cell().Element(CellStyle).Text("Désignation");
                     header.Cell().Element(CellStyle).AlignRight().Text("Qté");
+                    header.Cell().Element(CellStyle).AlignCenter().Text("Unité");
                     header.Cell().Element(CellStyle).AlignRight().Text("P.U HT");
                     header.Cell().Element(CellStyle).AlignRight().Text("TVA");
                     header.Cell().Element(CellStyle).AlignRight().Text("TTC");
@@ -223,10 +225,19 @@ namespace ms.webapp.api.acya.api.Services.PdfTemplates
                         string descText = !string.IsNullOrEmpty(item.description) 
                             ? item.description 
                             : (item.article?.description ?? "-");
+                        string unitText = item.line_type == LineType.TransportFee
+                            ? "FORFAIT"
+                            : (!string.IsNullOrWhiteSpace(item.article?.unit)
+                                ? item.article.unit.Trim()
+                                : (item.article?.iswood == true ? "M3" : "PCS"));
+                        string qtyText = MeasurementUnits.IsIntegerUnit(unitText) && Math.Abs(item.quantity - Math.Truncate(item.quantity)) < 0.0001
+                            ? item.quantity.ToString("N0")
+                            : item.quantity.ToString("N3");
 
                         table.Cell().Element(CellStyle).Text(refText);
                         table.Cell().Element(CellStyle).Text(descText);
-                        table.Cell().Element(CellStyle).AlignRight().Text(item.quantity.ToString("N3"));
+                        table.Cell().Element(CellStyle).AlignRight().Text(qtyText);
+                        table.Cell().Element(CellStyle).AlignCenter().Text(unitText);
                         table.Cell().Element(CellStyle).AlignRight().Text(item.unit_price_ht.ToString("N3"));
                         table.Cell().Element(CellStyle).AlignRight().Text($"{item.tva_value:N3}");
                         table.Cell().Element(CellStyle).AlignRight().Text(item.cost_ttc.ToString("N3"));

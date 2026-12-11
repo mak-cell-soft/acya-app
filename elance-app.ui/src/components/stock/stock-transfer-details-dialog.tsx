@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
@@ -46,14 +47,6 @@ export function StockTransferDetailsDialog({
   const { user } = useAuthStore();
   const isAdmin = user?.role === 'Admin' || user?.role === 'SuperAdmin';
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   const [details, setDetails] = useState<StockTransferDetails[]>([]);
   const [loading, setLoading] = useState<boolean>(false);

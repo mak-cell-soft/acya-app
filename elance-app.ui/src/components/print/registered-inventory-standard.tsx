@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { Document, DocStatus } from '@/types/document';
 import { Enterprise } from '@/types/settings';
 import defaultAr from '@/locales/print-ar.json';
@@ -40,20 +41,6 @@ export function RegisteredInventoryStandard({
     ? [document.sales_site.gov, document.sales_site.address].filter(Boolean).join(' - ') || 'Dépôt Central'
     : 'Dépôt Central';
 
-  // Format quantities according to unit precision (e.g., M3 uses 3 decimal places)
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 =
-      unit?.toUpperCase().includes('M3') ||
-      unit?.toUpperCase().includes('MÈTRE 3') ||
-      unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', {
-        minimumFractionDigits: 3,
-        maximumFractionDigits: 3,
-      });
-    }
-    return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  };
 
   // Group grand totals by unit
   const totalsByUnit: Record<string, number> = {};

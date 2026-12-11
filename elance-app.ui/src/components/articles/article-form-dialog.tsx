@@ -24,7 +24,9 @@ import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -47,6 +49,12 @@ import { useCategories } from "@/hooks/use-categories";
 import { useAppVariables } from "@/hooks/use-app-variables";
 import { useAuthStore } from "@/store/use-auth-store";
 import { Article, ArticleType, QuantityUnits } from "@/types/article";
+import {
+  MERCHANDISE_UNITS,
+  MERCHANDISE_UNIT_GROUPS,
+  SERVICE_UNITS,
+  getUnitOptionLabel,
+} from "@/lib/measurement-units";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { SimpleTooltip } from "@/components/ui/tooltip";
@@ -704,21 +712,46 @@ export function ArticleFormDialog({
                             </SelectValue>
                           </SelectTrigger>
                         </FormControl>
-                        <SelectContent className="rounded-xl border-corp-blue-100 shadow-xl">
+                        <SelectContent className="rounded-xl border-corp-blue-100 shadow-xl max-h-80">
                           {isService ? (
-                            <>
-                              <SelectItem value="FORFAIT">FORFAIT - Forfait</SelectItem>
-                              <SelectItem value="HEURE">HEURE - Heure</SelectItem>
-                              <SelectItem value="JOUR">JOUR - Jour</SelectItem>
-                              <SelectItem value="PCS">PCS - Pièces</SelectItem>
-                              <SelectItem value="PRESTATION">PRESTATION - Prestation</SelectItem>
-                              <SelectItem value="MOIS">MOIS - Mois</SelectItem>
-                              <SelectItem value="KM">KM - Kilomètre</SelectItem>
-                            </>
+                            <SelectGroup>
+                              <SelectLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                Services
+                              </SelectLabel>
+                              {SERVICE_UNITS.map((unit) => (
+                                <SelectItem key={unit.code} value={unit.code}>
+                                  {getUnitOptionLabel(unit)}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
                           ) : (
-                            Object.values(QuantityUnits).map((unit) => (
-                              <SelectItem key={unit} value={unit.split(" - ")[0].toUpperCase()}>{unit}</SelectItem>
-                            ))
+                            <>
+                              {field.value &&
+                                !MERCHANDISE_UNITS.some(
+                                  (u) => u.code.toUpperCase() === field.value.trim().toUpperCase()
+                                ) && (
+                                  <SelectGroup>
+                                    <SelectLabel className="text-[10px] font-bold uppercase tracking-wider text-amber-600">
+                                      Unité existante (héritée)
+                                    </SelectLabel>
+                                    <SelectItem value={field.value}>
+                                      {field.value}
+                                    </SelectItem>
+                                  </SelectGroup>
+                                )}
+                              {MERCHANDISE_UNIT_GROUPS.map((group) => (
+                                <SelectGroup key={group.category}>
+                                  <SelectLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                    {group.category}
+                                  </SelectLabel>
+                                  {group.units.map((unit) => (
+                                    <SelectItem key={unit.code} value={unit.code}>
+                                      {getUnitOptionLabel(unit)}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              ))}
+                            </>
                           )}
                         </SelectContent>
                       </Select>

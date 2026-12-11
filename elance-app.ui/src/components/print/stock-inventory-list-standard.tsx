@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { Stock, StockCategoryGroup } from '@/types/stock';
 import { Enterprise } from '@/types/settings';
 import * as utils from './print-utils';
@@ -74,19 +75,6 @@ export function StockInventoryListStandard({
 
   const filterSummaryText = filterSummaryParts.join(' • ');
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 =
-      unit?.toUpperCase().includes('M3') ||
-      unit?.toUpperCase().includes('MÈTRE 3') ||
-      unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', {
-        minimumFractionDigits: 3,
-        maximumFractionDigits: 3,
-      });
-    }
-    return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  };
 
   const getStatusBadge = (stock: Stock) => {
     const qty = stock.quantity || 0;
@@ -249,7 +237,7 @@ export function StockInventoryListStandard({
                     const status = getStatusBadge(stock);
                     const unit = stock.merchandise?.article?.unit || 'U';
                     const article = stock.merchandise?.article;
-                    const isWood = article?.iswood || article?.categoryid === 1;
+                    const isWood = !!article?.iswood;
 
                     // Wood Dimensions formatted string
                     const dimensionsParts = [];

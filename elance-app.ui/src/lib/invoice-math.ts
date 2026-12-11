@@ -4,6 +4,7 @@ import {
   LineType,
   SelectedInvoiceLinePayload,
 } from '@/types/document';
+import { isIntegerUnit as isCentralIntegerUnit } from '@/lib/measurement-units';
 
 /**
  * Fixed-point BigInt monetary & quantity arithmetic for frontend invoice estimates.
@@ -21,21 +22,6 @@ const SCALE_QTY = BigInt(10000); // 4 decimal places for quantities (matches num
 const SCALE_PCT = BigInt(100); // 2 decimal places for percentages (0.01% = 1)
 const PCT_100 = BigInt(10000); // 100.00% scaled by SCALE_PCT
 const DEFAULT_TRANSPORT_TVA_RATE_SCALED = BigInt(1900); // 19.00%
-
-const INTEGER_UNITS = new Set([
-  'U',
-  'UNIT',
-  'UNITE',
-  'UNITÉ',
-  'PCE',
-  'PC',
-  'PCS',
-  'PIECE',
-  'PIÈCE',
-  'FORFAIT',
-  'COLIS',
-  'LOT',
-]);
 
 export interface LineSelectionEntry {
   selected: boolean;
@@ -118,8 +104,7 @@ export function parseDecimalToScaled(raw: string | number, decimals: number): bi
 }
 
 export function isIntegerUnit(unit?: string | null): boolean {
-  if (!unit) return false;
-  return INTEGER_UNITS.has(unit.trim().toUpperCase());
+  return isCentralIntegerUnit(unit);
 }
 
 export function formatQuantityInput(quantity: number, unit?: string | null): string {

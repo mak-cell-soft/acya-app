@@ -568,6 +568,7 @@ namespace ms.webapp.api.acya.infrastructure.Repositories
         Thickness = r.Thickness?.Name,
         Width = r.Width?.Name,
         Unit = r.Article?.Unit ?? string.Empty,
+        IsWood = r.Article?.IsWood ?? false,
         Quantity = r.Quantity,
         ConfirmationCode = r.ConfirmationCode,
         Notes = r.St.Notes,

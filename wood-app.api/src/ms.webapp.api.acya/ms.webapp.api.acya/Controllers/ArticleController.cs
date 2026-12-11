@@ -33,6 +33,16 @@ namespace ms.webapp.api.acya.api.Controllers
       _logger = logger;
     }
 
+    [HttpGet("units")]
+    public ActionResult GetUnits()
+    {
+      return Ok(new
+      {
+        merchandise = MeasurementUnits.MerchandiseUnits,
+        service = MeasurementUnits.ServiceUnits
+      });
+    }
+
     [HttpPost("Add")]
     public async Task<ActionResult<ArticleDto>> Add(ArticleDto articleDto)
     {
@@ -41,6 +51,28 @@ namespace ms.webapp.api.acya.api.Controllers
       if (existingArticle != null)
       {
         return Conflict("Article with Given Reference Already exists");
+      }
+
+      // Normalize and validate measurement unit
+      if (articleDto.type != ArticleType.Service && articleDto.iswood)
+      {
+        articleDto.unit = "M3";
+      }
+      else if (string.IsNullOrWhiteSpace(articleDto.unit))
+      {
+        articleDto.unit = MeasurementUnits.GetDefaultUnit(articleDto.type, articleDto.iswood);
+      }
+      else if (MeasurementUnits.TryNormalize(articleDto.unit, articleDto.type, out var normalizedUnit))
+      {
+        articleDto.unit = normalizedUnit;
+      }
+      else
+      {
+        return BadRequest(new
+        {
+          message = $"Unité de mesure non reconnue : '{articleDto.unit}'.",
+          code = "INVALID_MEASUREMENT_UNIT"
+        });
       }
 
       // Create the new article
@@ -127,6 +159,84 @@ namespace ms.webapp.api.acya.api.Controllers
       if (articleWithSameReference != null && articleWithSameReference.Id != id)
       {
         return Conflict(new { message = "Un article portant la même référence existe déjà." });
+      }
+
+      // Enforce wood unit invariant
+      if (dto.type != ArticleType.Service && dto.iswood)
+      {
+        dto.unit = "M3";
+      }
+
+      var existingUnitRaw = existingArticle.Unit?.Trim() ?? string.Empty;
+      var incomingUnitRaw = dto.unit?.Trim() ?? string.Empty;
+
+      // Determine whether the unit or wood flag is actually changing
+      string effectiveExistingUnit = MeasurementUnits.TryNormalizeAny(existingUnitRaw, out var normExisting)
+          ? normExisting
+          : existingUnitRaw;
+
+      bool unitExplicitlyChanged;
+      if (string.IsNullOrEmpty(incomingUnitRaw))
+      {
+        // Preserve existing unit if omitted
+        dto.unit = existingArticle.Unit;
+        unitExplicitlyChanged = false;
+      }
+      else if (string.Equals(incomingUnitRaw, existingUnitRaw, StringComparison.OrdinalIgnoreCase))
+      {
+        // Unchanged (preserves legacy unit values unless explicitly modified)
+        dto.unit = existingArticle.Unit;
+        unitExplicitlyChanged = false;
+      }
+      else if (MeasurementUnits.TryNormalize(incomingUnitRaw, dto.type, out var normalizedIncoming))
+      {
+        dto.unit = normalizedIncoming;
+        unitExplicitlyChanged = !string.Equals(normalizedIncoming, effectiveExistingUnit, StringComparison.OrdinalIgnoreCase);
+      }
+      else
+      {
+        return BadRequest(new
+        {
+          message = $"Unité de mesure non reconnue : '{dto.unit}'.",
+          code = "INVALID_MEASUREMENT_UNIT"
+        });
+      }
+
+      bool isWoodChanged = existingArticle.IsWood != dto.iswood;
+
+      if (unitExplicitlyChanged || isWoodChanged)
+      {
+        var merchandiseIds = await _context.Merchandises
+            .Where(m => m.ArticleId == id)
+            .Select(m => m.Id)
+            .ToListAsync();
+
+        // Check ALL historical document and stock movement sources (even if current stock balance is zero):
+        // - DocumentMerchandises: sales, purchases, inventory adjustments, stock transfer exit/receipt docs
+        // - Stocks: any stock record ever created for this article (including 0-balance rows)
+        // - ProductionInputs / ProductionSteps: manufacturing consumptions and outputs
+        // - ChantierMaterialConsumptions: construction site material consumptions
+        // - PurchasePriceHistories / SalesPriceHistories: transactional price histories
+        bool hasHistoricalUsage =
+            (merchandiseIds.Count > 0 && (
+                await _context.DocumentMerchandises.AnyAsync(dm => dm.MerchandiseId.HasValue && merchandiseIds.Contains(dm.MerchandiseId.Value)) ||
+                await _context.Stocks.AnyAsync(s => merchandiseIds.Contains(s.MerchandiseId)) ||
+                await _context.ProductionInputs.AnyAsync(pi => merchandiseIds.Contains(pi.MerchandiseId)) ||
+                await _context.ProductionSteps.AnyAsync(ps => ps.OutputMerchandiseId.HasValue && merchandiseIds.Contains(ps.OutputMerchandiseId.Value)) ||
+                await _context.ChantierMaterialConsumptions.AnyAsync(c => c.MerchandiseId.HasValue && merchandiseIds.Contains(c.MerchandiseId.Value))
+            )) ||
+            await _context.ChantierMaterialConsumptions.AnyAsync(c => c.ArticleId == id) ||
+            await _context.PurchasePriceHistories.AnyAsync(p => p.ArticleId == id) ||
+            await _context.SalesPriceHistories.AnyAsync(s => s.ArticleId == id);
+
+        if (hasHistoricalUsage)
+        {
+          return Conflict(new
+          {
+            message = "Impossible de modifier l'unité de mesure ou le type bois d'un article ayant déjà des documents historiques ou des mouvements de stock.",
+            code = "ARTICLE_UNIT_IMMUTABLE"
+          });
+        }
       }
 
       // Update the properties using the constructor

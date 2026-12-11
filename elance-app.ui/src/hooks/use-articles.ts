@@ -53,7 +53,18 @@ export const useUpdateArticle = () => {
       toast.success('Article mis à jour avec succès');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Erreur lors de la mise à jour de l\'article');
+      const status = error.response?.status;
+      const data = error.response?.data;
+      const backendMessage = typeof data === 'string' ? data : (data?.message || data?.error || data?.title);
+
+      if (status === 409 && data?.code === 'ARTICLE_UNIT_IMMUTABLE') {
+        toast.error(
+          backendMessage ||
+            "Impossible de modifier l'unité de mesure ou le type bois d'un article ayant déjà des documents ou des mouvements de stock."
+        );
+      } else {
+        toast.error(backendMessage || 'Erreur lors de la mise à jour de l\'article');
+      }
     }
   });
 };

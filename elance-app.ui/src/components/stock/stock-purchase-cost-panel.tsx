@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useQuery } from '@tanstack/react-query';
 import { formatCurrency } from '@/lib/utils';
@@ -105,14 +106,6 @@ export function StockPurchaseCostPanel() {
     return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(value);
   };
 
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   // Handle printing valuation
   const handlePrintValuation = async () => {

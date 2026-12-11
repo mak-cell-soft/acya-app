@@ -695,15 +695,15 @@ namespace ms.webapp.api.acya.api.Services
                 })
                 .ToList();
 
-            // 7. Compute Summary KPIs (never mixing wood m3 with non-wood units)
+            // 7. Compute Summary KPIs (strictly separating IsWood articles from non-wood units, including quarry M3)
             var woodVolumeM3 = Math.Round(
                 enrichedItems
-                    .Where(i => (i.IsWood || string.Equals(i.Unit, "M3", StringComparison.OrdinalIgnoreCase)) && i.CurrentStock > 0)
+                    .Where(i => i.IsWood && i.CurrentStock > 0)
                     .Sum(i => i.CurrentStock),
                 3);
 
             var nonWoodByUnit = enrichedItems
-                .Where(i => !i.IsWood && !string.Equals(i.Unit, "M3", StringComparison.OrdinalIgnoreCase) && i.CurrentStock > 0)
+                .Where(i => !i.IsWood && i.CurrentStock > 0)
                 .GroupBy(i => i.Unit, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     g => g.First().Unit,

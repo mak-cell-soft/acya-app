@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import { formatQuantity } from '@/lib/measurement-units';
 import { useRouter, useParams } from 'next/navigation';
 import { DashboardLayout } from '@/components/shared/dashboard-layout';
 import { Button } from '@/components/ui/button';
@@ -75,14 +76,6 @@ function EditInventoryContent() {
   const inventoryId = Number(params?.id);
   const { user } = useAuthStore();
   
-  const formatQuantity = (qty: number, unit?: string | null) => {
-    const isM3 = unit?.toUpperCase().includes('M3') || unit?.toUpperCase().includes('MÈTRE 3') || unit?.toUpperCase().includes('METRE 3');
-    if (isM3) {
-      return qty.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    } else {
-      return qty.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-    }
-  };
 
   const { data: allSites = [] } = useSites();
   const { data: allArticles = [] } = useArticles();
@@ -133,7 +126,7 @@ function EditInventoryContent() {
 
       const preRows: InventoryRow[] = (inventory.merchandises || []).map((m: any) => {
         const art = allArticles.find(a => a.id === m.article?.id) || m.article;
-        const isWood = art?.categoryid === 1;
+        const isWood = !!art?.iswood;
         const isGlass = art?.unit?.toUpperCase() === 'M2';
         
         const matches = siteStocks.filter((s: any) => s.articleId === art?.id);
@@ -205,7 +198,7 @@ function EditInventoryContent() {
   };
 
   const handleArticleSelect = async (rowId: string, article: Article) => {
-    const isWood = article.categoryid === 1;
+    const isWood = !!article.iswood;
 
     let availableStocks: StockItem[] = [];
     try {
@@ -473,11 +466,15 @@ function EditInventoryContent() {
     return rows.reduce(
       (acc, r) => {
         acc.items += 1;
-        acc.volume += r.isWoodArticle ? r.quantity : 0;
-        acc.units += !r.isWoodArticle ? r.quantity : 0;
+        if (r.isWoodArticle) {
+          acc.volume += r.quantity;
+        } else if (r.selectedArticle) {
+          const unitKey = (r.selectedArticle.unit || 'PCS').trim().toUpperCase();
+          acc.byUnit[unitKey] = (acc.byUnit[unitKey] || 0) + (r.quantity || 0);
+        }
         return acc;
       },
-      { items: 0, volume: 0, units: 0 }
+      { items: 0, volume: 0, byUnit: {} as Record<string, number> }
     );
   }, [rows]);
 
@@ -586,10 +583,19 @@ function EditInventoryContent() {
                 <span>Volume Total Bois:</span>
                 <span className="font-bold text-amber-600 font-mono">{totals.volume.toFixed(3)} M³</span>
               </div>
-              <div className="flex justify-between py-1 border-b border-stone-100 dark:border-stone-800 text-stone-500">
-                <span>Autres Articles:</span>
-                <span className="font-bold text-stone-900 dark:text-stone-50 font-mono">{totals.units.toLocaleString()} PCS</span>
-              </div>
+              {Object.keys(totals.byUnit).length > 0 ? (
+                Object.entries(totals.byUnit).map(([unit, qty]) => (
+                  <div key={unit} className="flex justify-between py-1 border-b border-stone-100 dark:border-stone-800 text-stone-500">
+                    <span>Total ({unit}):</span>
+                    <span className="font-bold text-stone-900 dark:text-stone-50 font-mono">{formatQuantity(qty, unit)} {unit}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="flex justify-between py-1 border-b border-stone-100 dark:border-stone-800 text-stone-500">
+                  <span>Autres Articles:</span>
+                  <span className="font-bold text-stone-900 dark:text-stone-50 font-mono">0</span>
+                </div>
+              )}
             </div>
 
             <Button
@@ -791,7 +797,7 @@ function EditInventoryContent() {
                               value={row.quantity || ''}
                               onChange={(e) => handleQuantityChange(row.id, parseFloat(e.target.value) || 0)}
                               placeholder="0.00"
-                              disabled={!row.selectedArticle || row.isWoodArticle || row.isGlassArticle}
+                              disabled={!row.selectedArticle || row.isWoodArticle}
                               className="h-11 bg-slate-50/50 text-right font-mono font-bold text-xs border-slate-200 rounded-lg focus:bg-white focus:border-corp-blue-500 focus:ring-corp-blue-500/20"
                             />
                           </td>

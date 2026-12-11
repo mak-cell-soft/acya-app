@@ -843,7 +843,7 @@ namespace ms.webapp.api.acya.tests
         {
             using var ctx = CreateContext(nameof(ReportService_PartiallyInvoicedBl_ZeroDoubleCountingBetweenBlAndInvoice));
             var seed = await SeedAsync(ctx);
-            var day = new DateTime(2026, 12, 8, 12, 0, 0, DateTimeKind.Utc);
+            var day = DateTime.UtcNow;
 
             await SeedBlAsync(ctx, 1100, "BL-REP-1", seed.CustomerA.Id, day,
                 (11001, seed.InvMerch19.Id, LineType.Merchandise, 10, 100, 0, 19, null));
