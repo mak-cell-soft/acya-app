@@ -126,6 +126,13 @@ services:
       - PORT=3000
       - NODE_ENV=production
       - NEXT_PUBLIC_API_URL=https://acya.site/api/
+      - CHATBOT_MODEL=${CHATBOT_MODEL:-openai/gpt-oss-120b}
+      - CHATBOT_BASE_URL=${CHATBOT_BASE_URL:-}
+      - CHATBOT_API_KEY=${CHATBOT_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - XAI_API_KEY=${XAI_API_KEY:-}
+      - XAI_MODEL=${XAI_MODEL:-}
     ports:
       - "127.0.0.1:5000:3000"
     cap_drop:

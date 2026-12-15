@@ -24,8 +24,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOSTNAME="0.0.0.0"
 ENV PORT=3000
 
-# Copy standalone server, static assets, and public files only (no devDependencies or source maps)
+# Copy standalone server, static assets, knowledge base, and public files only (no devDependencies or source maps)
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/knowledge-base ./knowledge-base
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 

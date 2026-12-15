@@ -7,6 +7,7 @@ import { ThemeProvider as NextThemesProvider } from 'next-themes';
 import { NotificationProvider } from '@/hooks/use-notifications';
 import { GlobalTransferConfirmDialog } from '@/components/stock/global-transfer-confirm-dialog';
 import { TenantProvider } from '@/components/TenantProvider';
+import { ChatWidget } from '@/components/chatbot';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = React.useState(() => new QueryClient({
@@ -37,6 +38,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             {children}
           </TenantProvider>
           <GlobalTransferConfirmDialog />
+          <ChatWidget />
         </NotificationProvider>
         <ReactQueryDevtools initialIsOpen={true} />
       </QueryClientProvider>
