@@ -17,8 +17,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
 RUN groupadd -g 10001 appuser && useradd -u 10001 -g 10001 -m -s /usr/sbin/nologin appuser \
-    && mkdir -p /home/appuser/.aspnet/DataProtection-Keys /app/backups /app/welcome-emails \
-    && chown -R 10001:10001 /home/appuser /app/backups /app/welcome-emails
+    && mkdir -p /home/appuser/.aspnet/DataProtection-Keys /app/backups /app/welcome-emails /data/acya/tenant-assets \
+    && chown -R 10001:10001 /home/appuser /app/backups /app/welcome-emails /data/acya/tenant-assets
 COPY --from=build /out .
 COPY db/ /app/db/
 ENV HOME=/home/appuser

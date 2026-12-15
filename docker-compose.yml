@@ -179,6 +179,8 @@ services:
       - TENANT_RESTORE_EXECUTION_ENABLED=false
       - BACKUP_SCHEDULER_URL=http://host.docker.internal:9095
       - BACKUP_SCHEDULER_SECRET=${BACKUP_SCHEDULER_SECRET}
+      - TenantAssets__StorageRoot=/data/acya/tenant-assets
+      - TenantAssets__PublicBaseUrl=https://admin.acya.site/api/admin/tenant-assets
     ports:
       - "127.0.0.1:8082:80"
     sysctls:
@@ -200,6 +202,7 @@ services:
       - admin_api_dpkeys:/home/appuser/.aspnet/DataProtection-Keys
       - admin_api_backups:/app/backups
       - admin_api_welcome_emails:/app/welcome-emails
+      - /data/acya/tenant-assets:/data/acya/tenant-assets
     depends_on:
       postgres:
         condition: service_healthy
