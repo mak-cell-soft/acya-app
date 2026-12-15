@@ -117,6 +117,7 @@ namespace ms.admin.api.acya.Controllers
         private readonly Microsoft.Extensions.Configuration.IConfiguration _configuration;
         private readonly ms.admin.api.acya.core.Interfaces.IEmailService _emailService;
         private readonly ILogger<EnterpriseController> _logger;
+        private readonly ITenantAssetStorageService? _assetStorage;
 
         public EnterpriseController(
             IEnterpriseRepository enterpriseRepository, 
@@ -124,7 +125,8 @@ namespace ms.admin.api.acya.Controllers
             MasterDbContext context,
             Microsoft.Extensions.Configuration.IConfiguration configuration,
             ms.admin.api.acya.core.Interfaces.IEmailService emailService,
-            ILogger<EnterpriseController> logger)
+            ILogger<EnterpriseController> logger,
+            ITenantAssetStorageService? assetStorage = null)
         {
             _enterpriseRepository = enterpriseRepository;
             _provisioningService = provisioningService;
@@ -132,6 +134,7 @@ namespace ms.admin.api.acya.Controllers
             _configuration = configuration;
             _emailService = emailService;
             _logger = logger;
+            _assetStorage = assetStorage;
         }
 
         [HttpGet]
@@ -227,6 +230,50 @@ namespace ms.admin.api.acya.Controllers
             byte[]? precomputedSalt = null;
             string legacyPlaintextPassword = string.Empty;
 
+            // Promote any staged branding assets into the resolved tenant directory before persistence/provisioning.
+            var promotedAssetPaths = new List<string>();
+            var promotedStagingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string? resolvedLogoUrl = request.LogoUrl;
+            string? resolvedFaviconUrl = request.FaviconUrl;
+
+            if (_assetStorage != null)
+            {
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(resolvedLogoUrl))
+                    {
+                        var logoPromo = _assetStorage.PromoteStagedAssetIfApplicable(resolvedLogoUrl, slug);
+                        resolvedLogoUrl = logoPromo.FinalUrl;
+                        if (logoPromo.WasPromoted)
+                        {
+                            if (!string.IsNullOrWhiteSpace(logoPromo.PromotedFilePath))
+                                promotedAssetPaths.Add(logoPromo.PromotedFilePath);
+                            if (!string.IsNullOrWhiteSpace(logoPromo.StagingId))
+                                promotedStagingIds.Add(logoPromo.StagingId);
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(resolvedFaviconUrl))
+                    {
+                        var faviconPromo = _assetStorage.PromoteStagedAssetIfApplicable(resolvedFaviconUrl, slug);
+                        resolvedFaviconUrl = faviconPromo.FinalUrl;
+                        if (faviconPromo.WasPromoted)
+                        {
+                            if (!string.IsNullOrWhiteSpace(faviconPromo.PromotedFilePath))
+                                promotedAssetPaths.Add(faviconPromo.PromotedFilePath);
+                            if (!string.IsNullOrWhiteSpace(faviconPromo.StagingId))
+                                promotedStagingIds.Add(faviconPromo.StagingId);
+                        }
+                    }
+                }
+                catch (InvalidOperationException ex)
+                {
+                    foreach (var p in promotedAssetPaths)
+                        _assetStorage.DeleteFileIfExists(p);
+                    return BadRequest(ex.Message);
+                }
+            }
+
             if (request.ExistingId.HasValue)
             {
                 var existing = await _enterpriseRepository.GetByIdAsync(request.ExistingId.Value);
@@ -290,8 +337,8 @@ namespace ms.admin.api.acya.Controllers
                 existing.SchemaName = schemaName;
                 existing.Plan = request.Plan;
                 // Preserve existing.Notes with credentials intact until provisioning succeeds (do not overwrite with request.Notes here)
-                existing.LogoUrl = request.LogoUrl;
-                existing.FaviconUrl = request.FaviconUrl;
+                existing.LogoUrl = resolvedLogoUrl;
+                existing.FaviconUrl = resolvedFaviconUrl;
                 existing.PrimaryColor = request.PrimaryColor;
                 existing.SecondaryColor = request.SecondaryColor;
                 existing.CustomDomain = request.CustomDomain;
@@ -336,8 +383,8 @@ namespace ms.admin.api.acya.Controllers
                     Status = TenantStatus.Pending,
                     CreatedAt = DateTime.UtcNow,
                     Notes = request.Notes,
-                    LogoUrl = request.LogoUrl,
-                    FaviconUrl = request.FaviconUrl,
+                    LogoUrl = resolvedLogoUrl,
+                    FaviconUrl = resolvedFaviconUrl,
                     PrimaryColor = request.PrimaryColor,
                     SecondaryColor = request.SecondaryColor,
                     CustomDomain = request.CustomDomain,
@@ -412,6 +459,15 @@ namespace ms.admin.api.acya.Controllers
 
             if (!provisionSuccess)
             {
+                // Roll back any newly promoted branding assets so failed provisioning leaves no orphan files
+                if (_assetStorage != null)
+                {
+                    foreach (var p in promotedAssetPaths)
+                        _assetStorage.DeleteFileIfExists(p);
+                    foreach (var sid in promotedStagingIds)
+                        _assetStorage.DeleteStagingDirectory(sid);
+                }
+
                 if (request.ExistingId.HasValue)
                 {
                     created.IsActive = false;
@@ -425,6 +481,13 @@ namespace ms.admin.api.acya.Controllers
                     await _enterpriseRepository.DeleteAsync(created);
                     return StatusCode(500, "Database provisioning failed. Registry rollback initiated.");
                 }
+            }
+
+            // Provisioning succeeded — remove consumed staging folders
+            if (_assetStorage != null)
+            {
+                foreach (var sid in promotedStagingIds)
+                    _assetStorage.DeleteStagingDirectory(sid);
             }
 
             // 5. Activate Registry details and scrub all credentials from master notes
@@ -1002,6 +1065,7 @@ namespace ms.admin.api.acya.Controllers
             await _context.SaveChangesAsync();
 
             await _enterpriseRepository.DeleteAsync(enterprise);
+            _assetStorage?.DeleteTenantDirectory(enterprise.Slug);
             return NoContent();
         }
 

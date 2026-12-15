@@ -30,6 +30,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { TenantAssetField } from "@/components/TenantAssetField";
 
 export interface ProvisionEnterpriseModalProps {
   isOpen: boolean;
@@ -190,6 +191,7 @@ export function ProvisionEnterpriseModal({
   const [activeSection, setActiveSection] = useState<string>("sec-enterprise");
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isNotesExpanded, setIsNotesExpanded] = useState(false);
+  const [assetStagingId, setAssetStagingId] = useState<string | null>(null);
 
   const modalSessionKey = `${isOpen}-${existingId ?? "new"}`;
   const [prevModalSessionKey, setPrevModalSessionKey] = useState(modalSessionKey);
@@ -197,6 +199,7 @@ export function ProvisionEnterpriseModal({
     setPrevModalSessionKey(modalSessionKey);
     setShowPasswordOverride(false);
     setShowPassword(false);
+    setAssetStagingId(null);
   }
 
   const contentRef = useRef<HTMLDivElement>(null);
@@ -205,7 +208,22 @@ export function ProvisionEnterpriseModal({
     setAdminPassword("");
   }, [isOpen, existingId, setAdminPassword]);
 
+  const cleanupStagedAssetsIfAborted = (stagingIdToClean: string | null) => {
+    if (!stagingIdToClean || creationSuccessData) return;
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "/api/";
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+    const headers: Record<string, string> = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    void fetch(`${apiBase}admin/tenant-assets/staging/${encodeURIComponent(stagingIdToClean)}`, {
+      method: "DELETE",
+      headers,
+      credentials: "same-origin",
+    }).catch(() => {});
+  };
+
   const handleModalClose = () => {
+    cleanupStagedAssetsIfAborted(assetStagingId);
+    setAssetStagingId(null);
     setShowPasswordOverride(false);
     setShowPassword(false);
     setAdminPassword("");
@@ -1073,43 +1091,33 @@ export function ProvisionEnterpriseModal({
                   </span>
                 </div>
 
-                {/* Branding URLs */}
+                {/* Branding URLs & Uploads */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="prov-logo-url"
-                      className="text-xs font-mono uppercase text-muted-foreground"
-                    >
-                      {t("provisionModal.logoUrlLabel")}
-                    </label>
-                    <input
-                      id="prov-logo-url"
-                      type="text"
-                      className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
-                      value={logoUrl}
-                      onChange={(e) => setLogoUrl(e.target.value)}
-                      placeholder="https://cdn.example.com/logo.png"
-                      disabled={provisioningLoading}
-                    />
-                  </div>
+                  <TenantAssetField
+                    id="prov-logo-url"
+                    label={t("provisionModal.logoUrlLabel")}
+                    assetType="logo"
+                    value={logoUrl}
+                    onChange={setLogoUrl}
+                    placeholder="https://cdn.example.com/logo.png"
+                    enterpriseId={existingId}
+                    stagingId={assetStagingId}
+                    onStagingIdChange={setAssetStagingId}
+                    disabled={provisioningLoading}
+                  />
 
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="prov-favicon-url"
-                      className="text-xs font-mono uppercase text-muted-foreground"
-                    >
-                      {t("provisionModal.faviconUrlLabel")}
-                    </label>
-                    <input
-                      id="prov-favicon-url"
-                      type="text"
-                      className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
-                      value={faviconUrl}
-                      onChange={(e) => setFaviconUrl(e.target.value)}
-                      placeholder="https://cdn.example.com/favicon.ico"
-                      disabled={provisioningLoading}
-                    />
-                  </div>
+                  <TenantAssetField
+                    id="prov-favicon-url"
+                    label={t("provisionModal.faviconUrlLabel")}
+                    assetType="favicon"
+                    value={faviconUrl}
+                    onChange={setFaviconUrl}
+                    placeholder="https://cdn.example.com/favicon.ico"
+                    enterpriseId={existingId}
+                    stagingId={assetStagingId}
+                    onStagingIdChange={setAssetStagingId}
+                    disabled={provisioningLoading}
+                  />
                 </div>
 
                 {/* Colors, Custom Domain, Language & Currency */}
