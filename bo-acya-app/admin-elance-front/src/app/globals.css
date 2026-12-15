@@ -86,3 +86,70 @@
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
+
+/* ── A4 Printable Subscription Invoice CSS ─────────────────────────────────── */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-subscription-invoice aside,
+  body.printing-subscription-invoice nav,
+  body.printing-subscription-invoice main > header,
+  body.printing-subscription-invoice .no-print {
+    display: none !important;
+  }
+
+  body.printing-subscription-invoice main,
+  body.printing-subscription-invoice main > div {
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    position: static !important;
+  }
+
+  body.printing-subscription-invoice .invoice-modal-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    overflow: visible !important;
+    display: block !important;
+    height: auto !important;
+  }
+
+  body.printing-subscription-invoice .invoice-preview-scroll {
+    overflow: visible !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  body.printing-subscription-invoice #acya-printable-invoice {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .invoice-keep-together {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}

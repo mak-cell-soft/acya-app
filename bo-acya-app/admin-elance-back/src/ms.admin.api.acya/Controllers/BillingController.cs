@@ -22,6 +22,7 @@ namespace ms.admin.api.acya.Controllers
     {
         public const string OfficialCurrency = "TND";
         public const string ReminderSettingsKey = "BillingReminderIntervals";
+        public const string IssuerProfileSettingsKey = "BillingIssuerProfile";
 
         private readonly MasterDbContext _context;
         private readonly ITenantBillingNotificationDispatcher? _notificationDispatcher;
@@ -780,6 +781,302 @@ namespace ms.admin.api.acya.Controllers
             }
 
             return new BillingReminderIntervalsConfig();
+        }
+
+        [HttpGet("issuer-profile")]
+        public async Task<IActionResult> GetIssuerProfile()
+        {
+            var profile = await LoadIssuerProfileAsync();
+            return Ok(new
+            {
+                profile,
+                missingFields = ComputeMissingIssuerFields(profile)
+            });
+        }
+
+        [HttpPut("issuer-profile")]
+        public async Task<IActionResult> UpdateIssuerProfile([FromBody] BillingIssuerProfileDto request)
+        {
+            if (request == null) return BadRequest("Issuer profile payload is required.");
+            if (request.VatRatePercent.HasValue && (request.VatRatePercent.Value < 0m || request.VatRatePercent.Value > 100m))
+            {
+                return BadRequest("VAT rate must be between 0 and 100%.");
+            }
+
+            var normalized = new BillingIssuerProfileDto
+            {
+                CompanyName = TrimOrNull(request.CompanyName),
+                Address = TrimOrNull(request.Address),
+                MatriculeFiscal = TrimOrNull(request.MatriculeFiscal),
+                CommercialRegister = TrimOrNull(request.CommercialRegister),
+                Email = TrimOrNull(request.Email),
+                Phone = TrimOrNull(request.Phone),
+                Website = TrimOrNull(request.Website),
+                BankName = TrimOrNull(request.BankName),
+                BankRib = TrimOrNull(request.BankRib),
+                BankIban = TrimOrNull(request.BankIban),
+                BankBic = TrimOrNull(request.BankBic),
+                VatRatePercent = request.VatRatePercent.HasValue ? Math.Round(request.VatRatePercent.Value, 2) : null,
+                PaymentTerms = TrimOrNull(request.PaymentTerms),
+                PaymentInstructions = TrimOrNull(request.PaymentInstructions),
+                LegalNotice = TrimOrNull(request.LegalNotice)
+            };
+
+            var json = JsonSerializer.Serialize(normalized);
+            var existing = await _context.PlatformSettings.FirstOrDefaultAsync(s => s.Key == IssuerProfileSettingsKey);
+            if (existing == null)
+            {
+                await _context.PlatformSettings.AddAsync(new PlatformSetting
+                {
+                    Key = IssuerProfileSettingsKey,
+                    Value = json,
+                    UpdatedAt = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                existing.Value = json;
+                existing.UpdatedAt = DateTime.UtcNow;
+            }
+
+            await _context.MasterAuditLogs.AddAsync(new MasterAuditLog
+            {
+                Action = "Billing Issuer Profile Updated",
+                Details = $"ACYA SaaS billing issuer profile updated by {GetAdminActor()}.",
+                PerformedBy = GetAdminActor(),
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                profile = normalized,
+                missingFields = ComputeMissingIssuerFields(normalized)
+            });
+        }
+
+        [HttpGet("invoices/{tenantId}/{invoiceId}/printable")]
+        public async Task<IActionResult> GetPrintableInvoice(long tenantId, long invoiceId)
+        {
+            var tenant = await _context.Enterprises
+                .AsNoTracking()
+                .FirstOrDefaultAsync(e => e.Id == tenantId);
+            if (tenant == null) return NotFound("Tenant not found.");
+
+            // Strictly scope invoice lookup by BOTH invoiceId and tenantId to prevent cross-tenant access
+            var invoice = await _context.TenantInvoices
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == invoiceId && i.TenantId == tenantId);
+            if (invoice == null) return NotFound("Invoice not found for this tenant.");
+
+            var invPayments = await _context.TenantPayments
+                .AsNoTracking()
+                .Where(p => p.TenantId == tenantId && p.InvoiceId == invoiceId && p.Status == "Completed")
+                .OrderByDescending(p => p.PaymentDate)
+                .ThenByDescending(p => p.Id)
+                .ToListAsync();
+
+            var latestSub = await _context.TenantSubscriptions
+                .AsNoTracking()
+                .Where(s => s.TenantId == tenantId)
+                .OrderByDescending(s => s.StartDate)
+                .ThenByDescending(s => s.Id)
+                .FirstOrDefaultAsync();
+
+            var nowUtc = DateTime.UtcNow;
+            var totalTTC = Math.Round(invoice.Amount, 3);
+            var paidAmount = Math.Round(invPayments.Sum(p => p.Amount), 3);
+            var remainingBalance = Math.Max(0m, Math.Round(totalTTC - paidAmount, 3));
+            var invCurrency = string.IsNullOrWhiteSpace(invoice.Currency)
+                ? OfficialCurrency
+                : invoice.Currency.Trim().ToUpperInvariant();
+
+            string effectiveStatus;
+            if (string.Equals(invoice.Status, InvoiceStatuses.Cancelled, StringComparison.OrdinalIgnoreCase))
+            {
+                effectiveStatus = InvoiceStatuses.Cancelled;
+            }
+            else if (remainingBalance <= 0m)
+            {
+                effectiveStatus = InvoiceStatuses.Paid;
+            }
+            else if (paidAmount > 0m)
+            {
+                effectiveStatus = invoice.DueDate < nowUtc ? InvoiceStatuses.Overdue : InvoiceStatuses.PartiallyPaid;
+            }
+            else
+            {
+                effectiveStatus = invoice.DueDate < nowUtc ? InvoiceStatuses.Overdue : InvoiceStatuses.Unpaid;
+            }
+
+            var issuer = await LoadIssuerProfileAsync();
+            var missingFields = ComputeMissingIssuerFields(issuer);
+
+            // Calculate HT / VAT strictly without ever mutating TotalTTC (persisted invoice.Amount)
+            decimal totalHT = totalTTC;
+            decimal? vatRate = issuer.VatRatePercent;
+            decimal? vatAmount = null;
+            if (vatRate.HasValue)
+            {
+                if (vatRate.Value == 0m)
+                {
+                    totalHT = totalTTC;
+                    vatAmount = 0m;
+                }
+                else
+                {
+                    totalHT = Math.Round(totalTTC / (1m + vatRate.Value / 100m), 3);
+                    vatAmount = Math.Round(totalTTC - totalHT, 3);
+                }
+            }
+
+            var (customerAddress, customerMatricule, customerRc) = ExtractCustomerStatutoryInfoFromNotes(tenant.Notes);
+            var activeModules = new List<string>();
+            if (tenant.IsSalingWood) activeModules.Add("Gestion du bois");
+            if (tenant.IsManagingConstructions) activeModules.Add("Gestion des chantiers");
+            if (tenant.IsManagingProduction) activeModules.Add("Gestion de production");
+
+            var planLabel = (latestSub?.Plan ?? tenant.Plan).ToString();
+            var lineSubDescParts = new List<string>();
+            if (latestSub != null)
+            {
+                lineSubDescParts.Add($"Période : {latestSub.StartDate:dd/MM/yyyy} au {latestSub.EndDate:dd/MM/yyyy}");
+            }
+            if (activeModules.Count > 0)
+            {
+                lineSubDescParts.Add($"Modules actifs : {string.Join(", ", activeModules)}");
+            }
+
+            var lines = new List<PrintableInvoiceLineDto>
+            {
+                new PrintableInvoiceLineDto
+                {
+                    Description = $"Abonnement Élancé — Forfait {planLabel}",
+                    SubDescription = lineSubDescParts.Count > 0 ? string.Join(" • ", lineSubDescParts) : null,
+                    Quantity = 1m,
+                    UnitPriceExclTax = totalHT,
+                    TotalExclTax = totalHT
+                }
+            };
+
+            var dto = new PrintableSubscriptionInvoiceDto
+            {
+                Id = invoice.Id,
+                TenantId = invoice.TenantId,
+                InvoiceNumber = invoice.InvoiceNumber,
+                Status = effectiveStatus,
+                Currency = invCurrency,
+                BillingDate = invoice.BillingDate,
+                DueDate = invoice.DueDate,
+                CreatedAt = invoice.CreatedAt,
+                SubscriptionStartDate = latestSub?.StartDate,
+                SubscriptionEndDate = latestSub?.EndDate,
+                Issuer = issuer,
+                MissingIssuerFields = missingFields,
+                Customer = new PrintableInvoiceCustomerDto
+                {
+                    TenantId = tenant.Id,
+                    Name = tenant.Name,
+                    Slug = tenant.Slug,
+                    Address = customerAddress,
+                    MatriculeFiscal = customerMatricule,
+                    CommercialRegister = customerRc,
+                    Email = tenant.Email,
+                    Phone = tenant.Phone,
+                    Plan = planLabel,
+                    ActiveModules = activeModules
+                },
+                Lines = lines,
+                TotalHT = totalHT,
+                VatRatePercent = vatRate,
+                VatAmount = vatAmount,
+                TotalTTC = totalTTC,
+                PaidAmount = paidAmount,
+                RemainingBalance = remainingBalance,
+                Payments = invPayments
+            };
+
+            return Ok(dto);
+        }
+
+        private async Task<BillingIssuerProfileDto> LoadIssuerProfileAsync()
+        {
+            var setting = await _context.PlatformSettings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Key == IssuerProfileSettingsKey);
+
+            if (setting != null && !string.IsNullOrWhiteSpace(setting.Value))
+            {
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize<BillingIssuerProfileDto>(
+                        setting.Value,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (parsed != null) return parsed;
+                }
+                catch
+                {
+                    // Return empty unconfigured profile rather than inventing legal data
+                }
+            }
+
+            return new BillingIssuerProfileDto();
+        }
+
+        private static List<string> ComputeMissingIssuerFields(BillingIssuerProfileDto profile)
+        {
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(profile.CompanyName)) missing.Add("Raison sociale ACYA");
+            if (string.IsNullOrWhiteSpace(profile.Address)) missing.Add("Adresse du siège social");
+            if (string.IsNullOrWhiteSpace(profile.MatriculeFiscal)) missing.Add("Matricule Fiscal");
+            if (string.IsNullOrWhiteSpace(profile.Email)) missing.Add("Email de facturation");
+            if (!profile.VatRatePercent.HasValue) missing.Add("Taux de TVA applicable");
+            if (string.IsNullOrWhiteSpace(profile.BankRib) && string.IsNullOrWhiteSpace(profile.BankIban))
+                missing.Add("Coordonnées bancaires (RIB / IBAN)");
+            if (string.IsNullOrWhiteSpace(profile.PaymentTerms)) missing.Add("Conditions de paiement");
+            return missing;
+        }
+
+        private static (string? Address, string? MatriculeFiscal, string? CommercialRegister) ExtractCustomerStatutoryInfoFromNotes(string? notes)
+        {
+            if (string.IsNullOrWhiteSpace(notes)) return (null, null, null);
+            try
+            {
+                using var doc = JsonDocument.Parse(notes);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return (null, null, null);
+
+                var root = doc.RootElement;
+                JsonElement source = root;
+                if (root.TryGetProperty("enterprise", out var entElem) && entElem.ValueKind == JsonValueKind.Object)
+                {
+                    source = entElem;
+                }
+
+                string? address = TryReadString(source, "siegeAddress") ?? TryReadString(root, "siegeAddress");
+                string? mf = TryReadString(source, "matriculeFiscal") ?? TryReadString(root, "matriculeFiscal");
+                string? rc = TryReadString(source, "commercialRegister") ?? TryReadString(root, "commercialRegister");
+                return (address, mf, rc);
+            }
+            catch
+            {
+                return (null, null, null);
+            }
+        }
+
+        private static string? TryReadString(JsonElement elem, string propName)
+        {
+            if (elem.TryGetProperty(propName, out var prop) && prop.ValueKind == JsonValueKind.String)
+            {
+                return TrimOrNull(prop.GetString());
+            }
+            return null;
+        }
+
+        private static string? TrimOrNull(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            return value.Trim();
         }
     }
 }

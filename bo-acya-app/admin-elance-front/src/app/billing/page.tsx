@@ -19,8 +19,12 @@ import {
   AlertTriangle,
   Power,
   Sliders,
+  FileText,
+  Settings2,
 } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { SubscriptionInvoiceModal } from "@/components/SubscriptionInvoiceModal";
+import { IssuerProfileModal } from "@/components/IssuerProfileModal";
 
 interface Enterprise {
   id: number;
@@ -219,6 +223,11 @@ export default function BillingPage() {
   // Manual Suspend / Reactivate Confirmation Modal
   const [showAccessConfirmModal, setShowAccessConfirmModal] = useState(false);
   const [accessActionSubmitting, setAccessActionSubmitting] = useState(false);
+
+  // Printable A4 Subscription Invoice & ACYA Issuer Profile Modals
+  const [previewInvoiceId, setPreviewInvoiceId] = useState<number | null>(null);
+  const [showIssuerModal, setShowIssuerModal] = useState(false);
+  const [issuerRefreshKey, setIssuerRefreshKey] = useState(0);
 
   const getHeaders = useCallback(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -701,7 +710,8 @@ export default function BillingPage() {
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
+    <>
+    <div className="no-print space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-white">
@@ -711,11 +721,21 @@ export default function BillingPage() {
             {t("billing.subtitle")}
           </p>
         </div>
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-slate-300 shrink-0">
-          <span>{t("billing.officialCurrencyLabel")}</span>
-          <span className="text-primary font-bold">
-            {OFFICIAL_CURRENCY} ({t("common.tunisianDinar")})
-          </span>
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowIssuerModal(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-mono text-slate-200 cursor-pointer transition-colors"
+          >
+            <Settings2 className="w-3.5 h-3.5 text-primary" />
+            <span>{t("billing.issuerProfileBtn")}</span>
+          </button>
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-slate-300 shrink-0">
+            <span>{t("billing.officialCurrencyLabel")}</span>
+            <span className="text-primary font-bold">
+              {OFFICIAL_CURRENCY} ({t("common.tunisianDinar")})
+            </span>
+          </div>
         </div>
       </div>
 
@@ -1324,6 +1344,15 @@ export default function BillingPage() {
                                     <div className="flex items-center gap-1.5 shrink-0">
                                       <button
                                         type="button"
+                                        onClick={() => setPreviewInvoiceId(inv.id)}
+                                        className="px-2.5 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-lg transition-colors cursor-pointer flex items-center gap-1 font-semibold"
+                                        title={t("billing.previewInvoiceTooltip")}
+                                      >
+                                        <FileText className="w-3.5 h-3.5" />
+                                        <span>{t("billing.invoiceA4Btn")}</span>
+                                      </button>
+                                      <button
+                                        type="button"
                                         onClick={() => handleExportInvoice(inv)}
                                         className="p-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 rounded-lg transition-colors cursor-pointer"
                                         title={t("billing.exportInvoiceTooltip", { currency: invCurrency })}
@@ -1657,5 +1686,21 @@ export default function BillingPage() {
         </div>
       )}
     </div>
+
+    <SubscriptionInvoiceModal
+      isOpen={previewInvoiceId !== null}
+      tenantId={selectedEnt?.id ?? null}
+      invoiceId={previewInvoiceId}
+      onClose={() => setPreviewInvoiceId(null)}
+      onOpenIssuerSettings={() => setShowIssuerModal(true)}
+      refreshKey={issuerRefreshKey}
+    />
+
+    <IssuerProfileModal
+      isOpen={showIssuerModal}
+      onClose={() => setShowIssuerModal(false)}
+      onSaved={() => setIssuerRefreshKey((k) => k + 1)}
+    />
+    </>
   );
 }
