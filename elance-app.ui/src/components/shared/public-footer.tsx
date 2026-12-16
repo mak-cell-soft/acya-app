@@ -108,7 +108,7 @@ export function PublicFooter() {
               <span className="text-2xl font-bold text-slate-800 tracking-tight">Élancé</span>
             </Link>
             <p className="text-[0.9rem] leading-relaxed text-slate-500 max-w-[280px] font-semibold">
-              L'ERP de nouvelle génération spécialisé pour le secteur bois, matériaux, négoce et construction.
+              L&apos;ERP de nouvelle génération spécialisé pour le secteur bois, matériaux, négoce et construction.
             </p>
             <div className="flex gap-3">
               {[
@@ -189,7 +189,7 @@ export function PublicFooter() {
               {[
                 { name: 'À propos', href: '#' },
                 { name: 'Nos références', href: '#' },
-                { name: 'Demander une démo', href: '#' },
+                { name: 'Demander une démo', href: '/contact' },
                 { name: 'Contact', href: '/contact' }
               ].map(item => (
                 <Link key={item.name} href={item.href} className="text-[0.92rem] text-slate-500 hover:text-corp-blue-600 hover:translate-x-1 transition-all duration-300 w-max font-semibold">
@@ -198,11 +198,11 @@ export function PublicFooter() {
               ))}
             </div>
             <div className="flex flex-col gap-2 mt-6 pt-4 border-t border-slate-100">
-              <a href="mailto:acya.consulting@gmail.com" className="text-[0.85rem] text-slate-500 hover:text-corp-blue-600 transition-colors font-semibold flex items-center gap-2">
-                <Mail className="w-4 h-4 shrink-0" /> <span className="truncate">acya.consulting@gmail.com</span>
+              <a href="mailto:elance@acya.site" className="text-[0.85rem] text-slate-500 hover:text-corp-blue-600 transition-colors font-semibold flex items-center gap-2">
+                <Mail className="w-4 h-4 shrink-0" /> <span className="truncate">elance@acya.site</span>
               </a>
-              <a href="tel:+21699218866" className="text-[0.85rem] text-slate-500 hover:text-corp-blue-600 transition-colors font-semibold flex items-center gap-2">
-                <Phone className="w-4 h-4 shrink-0" /> +216 99 218 866
+              <a href="tel:+21651625352" className="text-[0.85rem] text-slate-500 hover:text-corp-blue-600 transition-colors font-semibold flex items-center gap-2">
+                <Phone className="w-4 h-4 shrink-0" /> +216 51 625 352
               </a>
             </div>
           </div>

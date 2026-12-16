@@ -17,7 +17,7 @@ export function ContactPageClient() {
         <div className="flex flex-col justify-center">
           <Link href="/" className="inline-flex items-center text-sm font-bold text-corp-blue-600 hover:text-corp-blue-700 mb-8 transition-colors w-max">
             <ArrowLeft className="w-4 h-4 mr-2" />
-            Retour à l'accueil
+            Retour à l&apos;accueil
           </Link>
 
           <motion.div
@@ -29,7 +29,7 @@ export function ContactPageClient() {
               Discutons de votre <span className="text-transparent bg-clip-text bg-gradient-to-r from-corp-blue-600 to-corp-cyan">projet</span>.
             </h1>
             <p className="text-lg text-slate-600 font-medium leading-relaxed mb-12 max-w-md">
-              Que ce soit pour une démonstration de l'ERP Élancé ou pour toute autre question, l'équipe ACYA Consulting est à votre écoute.
+              Que ce soit pour une démonstration de l&apos;ERP Élancé ou pour toute autre question, l&apos;équipe ACYA Consulting est à votre écoute.
             </p>
 
             <div className="space-y-8">
@@ -39,8 +39,8 @@ export function ContactPageClient() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-1">Email</h3>
-                  <a href="mailto:acya.consulting@gmail.com" className="text-lg font-bold text-slate-900 hover:text-corp-blue-600 transition-colors">
-                    acya.consulting@gmail.com
+                  <a href="mailto:elance@acya.site" className="text-lg font-bold text-slate-900 hover:text-corp-blue-600 transition-colors">
+                    elance@acya.site
                   </a>
                 </div>
               </div>
@@ -51,8 +51,8 @@ export function ContactPageClient() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-1">Téléphone</h3>
-                  <a href="tel:+21699218866" className="text-lg font-bold text-slate-900 hover:text-corp-blue-600 transition-colors">
-                    +216 99 218 866
+                  <a href="tel:+21651625352" className="text-lg font-bold text-slate-900 hover:text-corp-blue-600 transition-colors">
+                    +216 51 625 352
                   </a>
                 </div>
               </div>
