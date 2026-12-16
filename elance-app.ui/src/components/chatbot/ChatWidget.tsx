@@ -1,14 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   ArrowUp,
+  CalendarCheck2,
   ChevronDown,
   FileText,
   Minus,
+  Phone,
   RotateCcw,
   Square,
   X,
@@ -31,13 +34,15 @@ export interface ChatWidgetProps {
 const DEFAULT_ASSISTANT_NAME = 'Assistant Élancé IA';
 
 const DEFAULT_WELCOME_MESSAGE =
-  "Bonjour ! Je suis l'assistant IA d'Élancé by ACYA. Posez-moi vos questions sur nos modules ERP, la gestion du stock bois (M³), la production, les chantiers BTP ou l'intégration Qwerty.";
+  "Bonjour ! Je suis l'assistant IA d'Élancé by ACYA. Je peux vous présenter notre solution ERP, vous expliquer ses fonctionnalités et vous accompagner dans la découverte de nos modules.";
 
 const DEFAULT_SUGGESTED_QUESTIONS = [
-  "Quels modules sont inclus dans l'offre à 450 DT/an ?",
-  'Comment fonctionne le calcul M³ pour le stock bois ?',
-  'Comment connecter Élancé à Qwerty pour mon comptable ?',
-  'Comment suivre les coûts et dépenses sur un chantier BTP ?',
+  'Quels sont les modules disponibles dans Élancé ?',
+  "Quels sont les tarifs de l'abonnement ?",
+  'Comment fonctionne la gestion du stock bois en M³ ?',
+  'Élancé permet-il de gérer les chantiers BTP ?',
+  "Comment fonctionne l'intégration avec Qwerty ?",
+  'Comment demander une démonstration ?',
 ];
 
 function createMessageId(): string {
@@ -530,18 +535,27 @@ export function ChatWidget({
                         {msg.isStreaming && msg.content.length === 0 ? (
                           <TypingIndicator />
                         ) : msg.isError ? (
-                          <div className="space-y-2">
+                          <div className="space-y-2.5">
                             <p className="text-[13px] leading-relaxed">{msg.content}</p>
-                            {lastFailedPrompt && (
-                              <button
-                                type="button"
-                                onClick={() => void sendMessage(lastFailedPrompt)}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 shadow-xs ring-1 ring-red-200 hover:bg-red-50 active:scale-[0.96] transition-[background-color,transform] cursor-pointer"
+                            <div className="flex flex-wrap items-center gap-2">
+                              {lastFailedPrompt && (
+                                <button
+                                  type="button"
+                                  onClick={() => void sendMessage(lastFailedPrompt)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 shadow-xs ring-1 ring-red-200 hover:bg-red-50 active:scale-[0.96] transition-[background-color,transform] cursor-pointer"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Réessayer
+                                </button>
+                              )}
+                              <Link
+                                href="/contact"
+                                onClick={minimize}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-corp-blue-700 shadow-xs ring-1 ring-corp-blue-200 hover:bg-corp-blue-50 active:scale-[0.96] transition-[background-color,transform]"
                               >
-                                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                                Réessayer
-                              </button>
-                            )}
+                                Contacter ACYA
+                              </Link>
+                            </div>
                           </div>
                         ) : (
                           <>
@@ -617,9 +631,27 @@ export function ChatWidget({
                 )}
               </div>
 
-              <p className="mt-2 text-center text-[10.5px] text-slate-400">
-                Propulsé par IA (gpt-oss-120b) · Base de connaissances Élancé
-              </p>
+              <div className="mt-2 flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                <span className="truncate">Assistant IA Élancé · Base de connaissances</span>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <Link
+                    href="/contact"
+                    onClick={minimize}
+                    className="inline-flex items-center gap-1 font-medium text-corp-blue-600 hover:text-corp-blue-700 transition-colors"
+                  >
+                    <CalendarCheck2 className="h-3 w-3" aria-hidden="true" />
+                    Démo
+                  </Link>
+                  <a
+                    href="tel:+21651625352"
+                    className="inline-flex items-center gap-1 font-medium text-slate-500 hover:text-corp-blue-600 transition-colors tabular-nums"
+                    aria-label="Appeler ACYA Consulting au +216 51 625 352"
+                  >
+                    <Phone className="h-3 w-3" aria-hidden="true" />
+                    +216 51 625 352
+                  </a>
+                </div>
+              </div>
             </form>
           </motion.section>
         )}

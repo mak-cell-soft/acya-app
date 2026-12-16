@@ -18,9 +18,16 @@ function sanitizeHref(rawUrl: string): string | null {
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     return trimmed;
   }
+  if (/^tel:\+?[0-9\s\-().]{6,24}$/.test(trimmed)) {
+    return trimmed.replace(/\s+/g, '');
+  }
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
+    if (
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'mailto:'
+    ) {
       return parsed.toString();
     }
   } catch {
@@ -36,7 +43,7 @@ function sanitizeHref(rawUrl: string): string | null {
 function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const tokenRegex =
-    /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\[[^\]]+\]\(([^)]+)\)|\*[^*\n]+\*|_[^_\n]+_)/g;
+    /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\[[^\]]+\]\(([^)]+)\)|<(https?:\/\/[^\s>]+)>|\*[^*\n]+\*|_[^_\n]+_)/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -68,6 +75,23 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
           {token.slice(2, -2)}
         </strong>
       );
+    } else if (token.startsWith('<') && token.endsWith('>')) {
+      const safeHref = sanitizeHref(token.slice(1, -1));
+      if (safeHref) {
+        nodes.push(
+          <a
+            key={key}
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-corp-blue-600 underline decoration-corp-blue-600/40 underline-offset-2 hover:decoration-corp-blue-600 transition-colors"
+          >
+            {safeHref}
+          </a>
+        );
+      } else {
+        nodes.push(token);
+      }
     } else if (
       (token.startsWith('*') && token.endsWith('*')) ||
       (token.startsWith('_') && token.endsWith('_'))
@@ -111,6 +135,17 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
   }
 
   return nodes;
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  return /^\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(trimmed);
+}
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
 }
 
 export function ChatMarkdown({ content, className }: ChatMarkdownProps) {
@@ -237,6 +272,55 @@ export function ChatMarkdown({ content, className }: ChatMarkdownProps) {
       continue;
     }
 
+    // Markdown Table (header row + separator row + optional data rows)
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      isTableSeparatorLine(lines[i + 1])
+    ) {
+      const headers = splitTableRow(line);
+      i += 2; // skip header and separator
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() !== '' && lines[i].includes('|')) {
+        rows.push(splitTableRow(lines[i]));
+        i += 1;
+      }
+      const key = `b-${blockKey++}`;
+      elements.push(
+        <div
+          key={key}
+          className="my-2 overflow-x-auto rounded-lg border border-slate-200/80 bg-white"
+        >
+          <table className="w-full border-collapse text-left text-[12px] tabular-nums">
+            <thead className="bg-slate-50 text-slate-700">
+              <tr>
+                {headers.map((header, hIdx) => (
+                  <th
+                    key={`${key}-h-${hIdx}`}
+                    className="border-b border-slate-200/80 px-2.5 py-1.5 font-semibold"
+                  >
+                    {renderInline(header, `${key}-h-${hIdx}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rIdx) => (
+                <tr key={`${key}-r-${rIdx}`} className="border-b border-slate-100 last:border-b-0">
+                  {headers.map((_, cIdx) => (
+                    <td key={`${key}-r-${rIdx}-c-${cIdx}`} className="px-2.5 py-1.5 text-slate-600">
+                      {renderInline(row[cIdx] ?? '', `${key}-r-${rIdx}-c-${cIdx}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
     // Paragraph (group consecutive plain lines)
     const paraLines: string[] = [];
     while (
@@ -246,7 +330,8 @@ export function ChatMarkdown({ content, className }: ChatMarkdownProps) {
       !/^#{1,3}\s+/.test(lines[i]) &&
       !lines[i].trimStart().startsWith('>') &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
-      !/^\s*\d+[.)]\s+/.test(lines[i])
+      !/^\s*\d+[.)]\s+/.test(lines[i]) &&
+      !(lines[i].includes('|') && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1]))
     ) {
       paraLines.push(lines[i].trim());
       i += 1;
