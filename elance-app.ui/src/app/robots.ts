@@ -16,16 +16,9 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
-        // Public crawlers: allow public pages, disallow authenticated app
+        // Public crawlers: allow public pages, disallow authenticated app & internal APIs
         userAgent: '*',
-        allow: [
-          '/',
-          '/contact',
-          '/privacy',
-          '/mentions-legales',
-          '/solutions/',
-          '/enterprise-registration',
-        ],
+        allow: '/',
         disallow: [
           // Authenticated SaaS application routes
           '/dashboard',
@@ -49,13 +42,12 @@ export default function robots(): MetadataRoute.Robots {
           '/tenant-not-found',
           '/mobile-app',
 
-          // Next.js internals & API (static assets under /_next/static/ remain crawlable)
+          // Internal API routes (static assets under /_next/static/ remain crawlable)
           '/api/',
-          '/api/print-locale',
+          '/chatbot-api',
         ],
       },
     ],
     sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl,
   };
 }
