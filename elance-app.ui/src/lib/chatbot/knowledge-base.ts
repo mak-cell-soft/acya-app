@@ -62,16 +62,81 @@ export function resolveKnowledgeBaseDir(): string {
   return candidate;
 }
 
+const CROSS_LINGUAL_SYNONYMS: Record<string, string[]> = {
+  // Pricing & subscription (FR / EN / Tunisian Arabic / Arabizi)
+  prix: ['tarification', 'abonnement', '450', '600', '800'],
+  tarif: ['tarification', 'abonnement', '450', '600', '800'],
+  tarifs: ['tarification', 'abonnement', '450', '600', '800'],
+  price: ['tarification', 'abonnement', '450', '600', '800'],
+  pricing: ['tarification', 'abonnement', '450', '600', '800'],
+  cost: ['tarification', 'abonnement', '450', '600', '800'],
+  subscription: ['abonnement', 'tarification', 'essai'],
+  soum: ['tarification', 'abonnement', '450', '600', '800'],
+  as3ar: ['tarification', 'abonnement', '450', '600', '800'],
+  'سوم': ['tarification', 'abonnement', '450', '600', '800'],
+  'اسعار': ['tarification', 'abonnement', '450', '600', '800'],
+  'الاسعار': ['tarification', 'abonnement', '450', '600', '800'],
+  'ثمن': ['tarification', 'abonnement', '450', '600', '800'],
+  'اشتراك': ['abonnement', 'tarification', 'essai'],
+  // Wood & M3
+  wood: ['bois', 'm3', 'volume', 'stock', 'colis'],
+  timber: ['bois', 'm3', 'volume', 'stock'],
+  lumber: ['bois', 'm3', 'volume', 'stock'],
+  m3: ['bois', 'volume', 'calcul', 'dimensions'],
+  volume: ['m3', 'bois', 'calcul', 'dimensions'],
+  khashab: ['bois', 'm3', 'volume', 'stock'],
+  'خشب': ['bois', 'm3', 'volume', 'stock'],
+  'الخشب': ['bois', 'm3', 'volume', 'stock'],
+  'مكعب': ['m3', 'bois', 'volume', 'calcul'],
+  // Stock & inventory
+  inventory: ['stock', 'inventaire', 'depots', 'unites'],
+  warehouse: ['stock', 'depots', 'transferts'],
+  negative: ['negatif', 'stock', 'allownegativestock'],
+  'مخزون': ['stock', 'inventaire', 'depots'],
+  // Construction / BTP
+  construction: ['chantiers', 'btp', 'projets', 'depenses'],
+  btp: ['chantiers', 'projets', 'depenses', 'rentabilite'],
+  chantier: ['chantiers', 'btp', 'phases', 'caisse'],
+  'شانتي': ['chantiers', 'btp', 'projets'],
+  // Production
+  manufacturing: ['production', 'atelier', 'fabrication', 'matieres'],
+  factory: ['production', 'atelier', 'fabrication'],
+  atelier: ['production', 'fabrication', 'couts'],
+  // Commercial / Invoices
+  invoice: ['factures', 'ventes', 'facturation'],
+  invoices: ['factures', 'ventes', 'facturation'],
+  quote: ['devis', 'ventes', 'commande'],
+  sales: ['ventes', 'devis', 'factures', 'clients'],
+  purchases: ['achats', 'fournisseurs', 'receptions'],
+  payment: ['paiements', 'tresorerie', 'cheques', 'traites'],
+  'فاتورة': ['factures', 'ventes', 'facturation'],
+  // Integrations
+  accounting: ['qwerty', 'comptable', 'tresorerie'],
+  comptable: ['qwerty', 'comptable', 'journaux'],
+  withholding: ['tej', 'retenue', 'source', 'rs'],
+  rs: ['tej', 'retenue', 'source', 'qwerty'],
+  // Demo & Contact
+  demo: ['demonstration', 'contact', 'essai', 'inscription'],
+  demonstration: ['contact', 'essai', 'inscription', 'demonstration'],
+  contact: ['telephone', 'email', 'elance', '51', '625', '352'],
+  phone: ['telephone', 'contact', '51', '625', '352'],
+  email: ['contact', 'elance', 'acya'],
+  'تواصل': ['contact', 'telephone', 'email'],
+  'تجربة': ['essai', 'demonstration', 'contact'],
+};
+
 export function normalizeText(input: string): string {
   return input
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    // Normalize Arabic alef/hamza variants for consistent matching
+    .replace(/[أإآ]/g, 'ا')
     .toLowerCase();
 }
 
 export function tokenize(input: string): string[] {
   const normalized = normalizeText(input);
-  const rawTokens = normalized.split(/[^a-z0-9]+/g);
+  const rawTokens = normalized.split(/[^a-z0-9\u0600-\u06ff]+/g);
   const result: string[] = [];
 
   for (const token of rawTokens) {
@@ -81,6 +146,19 @@ export function tokenize(input: string): string[] {
   }
 
   return result;
+}
+
+function expandQueryTokens(tokens: string[]): string[] {
+  const expanded = new Set<string>(tokens);
+  for (const token of tokens) {
+    const synonyms = CROSS_LINGUAL_SYNONYMS[token];
+    if (synonyms) {
+      for (const syn of synonyms) {
+        expanded.add(syn);
+      }
+    }
+  }
+  return Array.from(expanded);
 }
 
 function listMarkdownFiles(rootDir: string): string[] {
@@ -258,10 +336,11 @@ export function retrieveKnowledge(
     return { chunks: [], sources: [] };
   }
 
-  const queryTokens = tokenize(query);
-  if (queryTokens.length === 0) {
+  const rawQueryTokens = tokenize(query);
+  if (rawQueryTokens.length === 0) {
     return { chunks: [], sources: [] };
   }
+  const queryTokens = expandQueryTokens(rawQueryTokens);
 
   const k1 = 1.5;
   const b = 0.75;
