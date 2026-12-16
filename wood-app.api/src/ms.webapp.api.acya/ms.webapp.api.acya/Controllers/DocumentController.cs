@@ -1498,7 +1498,7 @@ namespace ms.webapp.api.acya.api.Controllers
                   doc.Type.ToString()!, 
                   (decimal)doc.TotalCostNetTTCDoc, 
                   doc.Id, 
-                  $"Movement - document {doc.DocNumber}",
+                  $"Mouvement - document {doc.DocNumber}",
                   isSupplier,
                   doc.CreationDate);
           }
@@ -2900,7 +2900,7 @@ namespace ms.webapp.api.acya.api.Controllers
                   docTypeStr,
                   (decimal)doc.TotalCostNetTTCDoc,
                   doc.Id,
-                  $"Updated movement for document {doc.DocNumber}",
+                  $"Mise à jour du mouvement pour le document {doc.DocNumber}",
                   isSupplier,
                   doc.CreationDate);
           }

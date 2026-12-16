@@ -12,10 +12,18 @@ export interface PaymentDeepSearchParams {
   counterpartType?: string;
 }
 
-export function usePaymentDeepSearch(params: PaymentDeepSearchParams) {
+export interface UsePaymentDeepSearchOptions {
+  enabled?: boolean;
+}
+
+export function usePaymentDeepSearch(
+  params: PaymentDeepSearchParams,
+  options?: UsePaymentDeepSearchOptions
+) {
   return useQuery({
     queryKey: ['payments-deep-search', params],
     queryFn: () => paymentService.deepSearch(params),
     placeholderData: (previousData) => previousData,
+    enabled: options?.enabled ?? true,
   });
 }

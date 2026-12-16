@@ -4,6 +4,15 @@ import { PermissionModuleKey, PermissionActionKey } from '@/types/permissions';
 
 export function usePermissionGuard() {
   const user = useAuthStore((state) => state.user);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+
+  // Centralized administrative role check (fail-closed when unauthenticated or loading)
+  const isAdmin =
+    Boolean(isAuthenticated && user) &&
+    (user?.role === 'SuperAdmin' ||
+      user?.role === '10' ||
+      user?.role === 'Admin' ||
+      user?.role === '20');
 
   // Helper to find module permissions case-insensitively
   const getModulePerms = useCallback((module: string) => {
@@ -80,5 +89,5 @@ export function usePermissionGuard() {
     return true; // Fallback if no explicit permissions exist
   }, [user?.role, user?.permissions, user?.isManagingConstructions, user?.isManagingProduction, getModulePerms, isTruthy]);
 
-  return { hasPermission, hasAnyPermission };
+  return { hasPermission, hasAnyPermission, isAdmin };
 }

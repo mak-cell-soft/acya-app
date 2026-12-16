@@ -12,6 +12,7 @@ import { useSupplierDashboard } from '@/hooks/use-supplier-dashboard';
 import { useSupplierPayments } from '@/hooks/use-supplier-payments';
 import { TablePagination } from '@/components/shared/table-pagination';
 import { DocumentTypes, DocTypes_FR, DocStatus, DocStatus_FR } from '@/types/document';
+import { formatSupplierActivityDescription, getSupplierTransactionTypeLabel } from '@/lib/supplier-activity';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { usePermissionGuard } from '@/hooks/use-permission-guard';
@@ -89,26 +90,6 @@ export default function SupplierDashboardPage({ params }: PageProps) {
     if (!description) return null;
     const match = description.match(/Paiement \((.*?)\)/);
     return match ? match[1] : null;
-  };
-
-  // Clean the description to strip out technical prefix
-  const getCleanDescription = (description: string | undefined): string => {
-    if (!description) return '';
-    return description.replace(/Paiement \(.*?\)\s*-\s*/, '');
-  };
-
-  // Convert Transaction type label to French text (matches string type and numeric enums)
-  const getTransactionTypeLabel = (type: string) => {
-    if (!type) return '—';
-    if (type in DocTypes_FR) {
-      return DocTypes_FR[type as keyof typeof DocTypes_FR];
-    }
-    const num = parseInt(type, 10);
-    if (!isNaN(num)) {
-      const typeKey = DocumentTypes[num] as keyof typeof DocTypes_FR;
-      return DocTypes_FR[typeKey] || type;
-    }
-    return type;
   };
 
   // Color code doc status chips
@@ -473,15 +454,14 @@ export default function SupplierDashboardPage({ params }: PageProps) {
                     ) : (
                       <>
                         <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse">
+                          <table className="w-full min-w-[560px] text-left border-collapse">
                             <thead>
                               <tr className="bg-sand-50/10 border-b border-corp-blue-50">
-                                <th className="p-5 text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Date</th>
-                                <th className="p-5 text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Méthode</th>
-                                <th className="p-5 text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Référence / Notes</th>
-                                <th className="p-5 text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Détails Instrument</th>
-                                <th className="p-5 text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Échéance</th>
-                                <th className="p-5 text-[0.65rem] font-black text-sand-400 uppercase tracking-wider text-right">Montant</th>
+                                <th className="p-5 w-[16%] whitespace-nowrap text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Date</th>
+                                <th className="p-5 w-[16%] whitespace-nowrap text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Méthode</th>
+                                <th className="p-5 w-[26%] text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Détails Instrument</th>
+                                <th className="p-5 w-[20%] whitespace-nowrap text-[0.65rem] font-black text-sand-400 uppercase tracking-wider">Échéance</th>
+                                <th className="p-5 w-[22%] whitespace-nowrap text-[0.65rem] font-black text-sand-400 uppercase tracking-wider text-right">Montant</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-corp-blue-50">
@@ -495,24 +475,16 @@ export default function SupplierDashboardPage({ params }: PageProps) {
                                       isOverdue && "bg-rose-50/20 hover:bg-rose-50/30"
                                     )}
                                   >
-                                    <td className="p-5 text-sm text-sand-500 font-bold">
+                                    <td className="p-5 whitespace-nowrap text-sm text-sand-500 font-bold">
                                       {formatDate(payment.paymentDate)}
                                     </td>
-                                    <td className="p-5">
+                                    <td className="p-5 whitespace-nowrap">
                                       <Badge 
                                         variant="outline" 
                                         className={cn("rounded-xl px-2.5 py-1 font-bold text-xs border uppercase", getPaymentMethodBadgeClass(payment.paymentMethod))}
                                       >
                                         {payment.paymentMethod}
                                       </Badge>
-                                    </td>
-                                    <td className="p-5 text-sm font-medium text-corp-blue-900 max-w-[200px] truncate">
-                                      <div className="flex flex-col">
-                                        <span className="font-mono text-xs">{payment.reference || '—'}</span>
-                                        {payment.notes && (
-                                          <span className="text-xs text-sand-400 italic mt-0.5 truncate">{payment.notes}</span>
-                                        )}
-                                      </div>
                                     </td>
                                     <td className="p-5 text-sm text-sand-600">
                                       {payment.instrument ? (
@@ -528,7 +500,7 @@ export default function SupplierDashboardPage({ params }: PageProps) {
                                         <span className="text-sand-400">—</span>
                                       )}
                                     </td>
-                                    <td className="p-5 text-sm">
+                                    <td className="p-5 whitespace-nowrap text-sm">
                                       {payment.instrument?.dueDate ? (
                                         <div className="flex flex-col gap-1">
                                           <span className={cn(
@@ -553,7 +525,7 @@ export default function SupplierDashboardPage({ params }: PageProps) {
                                         <span className="text-sand-400">—</span>
                                       )}
                                     </td>
-                                    <td className="p-5 text-right font-mono font-black text-emerald-600">
+                                    <td className="p-5 whitespace-nowrap text-right font-mono font-black text-emerald-600">
                                       {formatTnd(payment.amount)} <span className="text-[0.7rem] font-bold text-sand-400">TND</span>
                                     </td>
                                   </tr>
@@ -618,7 +590,7 @@ export default function SupplierDashboardPage({ params }: PageProps) {
                             <div className="flex items-center justify-between gap-4">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-xs font-black text-corp-blue-950 uppercase tracking-wide">
-                                  {getTransactionTypeLabel(item.type)}
+                                  {getSupplierTransactionTypeLabel(item.type)}
                                 </span>
                                 {getPaymentMethod(item.description) && (
                                   <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-100 text-[0.6rem] font-black uppercase rounded-lg px-2 py-0">
@@ -633,7 +605,7 @@ export default function SupplierDashboardPage({ params }: PageProps) {
 
                             {/* Clean Description */}
                             <div className="text-sm text-sand-600 font-medium leading-relaxed">
-                              {getCleanDescription(item.description) || "Opération de compte fournisseur"}
+                              {formatSupplierActivityDescription(item.description) || "Opération de compte fournisseur"}
                             </div>
 
                             {/* Debit/Credit amounts */}

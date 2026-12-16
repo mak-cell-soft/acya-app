@@ -36,6 +36,8 @@ namespace ms.webapp.api.acya.api.Controllers
              return 0; 
         }
 
+        private bool IsAdminUser() => User.IsInRole("SuperAdmin") || User.IsInRole("Admin");
+
         [HttpGet("{id}")]
         public async Task<ActionResult<PaymentDto>> GetById(int id)
         {
@@ -43,6 +45,10 @@ namespace ms.webapp.api.acya.api.Controllers
             {
                 var payment = await _paymentService.GetByIdAsync(id);
                 if (payment == null) return NotFound();
+                if (!IsAdminUser() && string.Equals(payment.CounterpartType, "Supplier", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Forbid();
+                }
                 return Ok(payment);
             }
             catch (Exception ex)
@@ -53,6 +59,7 @@ namespace ms.webapp.api.acya.api.Controllers
         }
 
         [HttpPost("search")]
+        [Authorize(Policy = "RequireAdminRole")]
         public async Task<ActionResult<PagedResult<PaymentDto>>> Search([FromBody] PaymentSearchDto searchDto)
         {
             try
@@ -182,6 +189,7 @@ namespace ms.webapp.api.acya.api.Controllers
         }
 
         [HttpGet("supplier/{supplierId}")]
+        [Authorize(Policy = "RequireAdminRole")]
         public async Task<ActionResult<IEnumerable<PaymentDto>>> GetBySupplier(int supplierId)
         {
             try
@@ -197,6 +205,7 @@ namespace ms.webapp.api.acya.api.Controllers
         }
 
         [HttpGet("supplier/{supplierId}/traites")]
+        [Authorize(Policy = "RequireAdminRole")]
         public async Task<ActionResult<IEnumerable<PaymentDto>>> GetTraitesBySupplier(int supplierId)
         {
             try
@@ -216,6 +225,11 @@ namespace ms.webapp.api.acya.api.Controllers
         {
             try
             {
+                if (!IsAdminUser() && !string.Equals(side, "sale", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Forbid();
+                }
+
                 var start = fromDate ?? DateTime.Today;
                 var end = toDate ?? DateTime.Today.AddDays(120);
                 var result = await _paymentService.GetEcheancesAsync(start, end, side);
@@ -256,6 +270,12 @@ namespace ms.webapp.api.acya.api.Controllers
         {
             try
             {
+                if (!IsAdminUser() &&
+                    (!string.Equals(documentSide, "customer", StringComparison.OrdinalIgnoreCase) || (allSites ?? false)))
+                {
+                    return Forbid();
+                }
+
                 DateTime parsedDate = DateTime.Today;
                 if (!string.IsNullOrWhiteSpace(date) && !DateTime.TryParse(date, out parsedDate))
                 {

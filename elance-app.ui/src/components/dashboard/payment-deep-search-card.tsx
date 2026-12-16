@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { Search, Filter, RefreshCw, AlertCircle, RotateCcw } from 'lucide-react';
 import { usePaymentDeepSearch } from '@/hooks/use-payment-deep-search';
+import { usePermissionGuard } from '@/hooks/use-permission-guard';
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -14,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { TablePagination } from '@/components/shared/table-pagination';
 
 export function PaymentDeepSearchCard() {
+  const { isAdmin } = usePermissionGuard();
   const [fromDate, setFromDate] = React.useState<string>('');
   const [toDate, setToDate] = React.useState<string>('');
   const [search, setSearch] = React.useState<string>('');
@@ -24,16 +26,24 @@ export function PaymentDeepSearchCard() {
   const [pageNumber, setPageNumber] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(5);
 
-  const { data, isLoading, isError, refetch } = usePaymentDeepSearch({
-    fromDate: fromDate || undefined,
-    toDate: toDate || undefined,
-    search: search.trim() || undefined,
-    nature: nature !== 'all' ? nature : undefined,
-    paymentMethod: paymentMethod !== 'all' ? paymentMethod : undefined,
-    counterpartType: counterpartType !== 'all' ? counterpartType : undefined,
-    pageNumber,
-    pageSize,
-  });
+  const { data, isLoading, isError, refetch } = usePaymentDeepSearch(
+    {
+      fromDate: fromDate || undefined,
+      toDate: toDate || undefined,
+      search: search.trim() || undefined,
+      nature: nature !== 'all' ? nature : undefined,
+      paymentMethod: paymentMethod !== 'all' ? paymentMethod : undefined,
+      counterpartType: counterpartType !== 'all' ? counterpartType : undefined,
+      pageNumber,
+      pageSize,
+    },
+    { enabled: isAdmin }
+  );
+
+  // Fail-closed: hide entire card, filters, table, and pagination for non-admin roles or while auth is loading
+  if (!isAdmin) {
+    return null;
+  }
 
   const payments = (data as any)?.items || [];
   const totalCount = (data as any)?.totalCount || 0;

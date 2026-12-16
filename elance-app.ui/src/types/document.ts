@@ -18,7 +18,9 @@ export enum DocumentTypes {
   customerInvoiceReturn = 9,  // Avoir Client / Retour Client (impact stock IN)
   inventory = 10,             // Inventaire
   customerQuote = 11,         // Devis Client (sans impact stock)
-  supplierMerchandiseReturn = 12 // Retour Marchandise Fournisseur (impact stock OUT)
+  supplierMerchandiseReturn = 12, // Retour Marchandise Fournisseur (impact stock OUT)
+  productionConsumption = 13, // Consommation Production (impact stock OUT)
+  productionOutput = 14       // Entrée Production (impact stock IN)
 }
 
 /**
@@ -37,6 +39,8 @@ export enum DocTypes_FR {
   supplierInvoiceReturn = 'Avoir Financier',
   supplierMerchandiseReturn = 'Retour Marchandise',
   inventory = 'Inventaire',
+  productionConsumption = 'Consommation Production',
+  productionOutput = 'Entrée Production',
   Payment = 'Paiement',
   RS = 'Retenue à la source',
   customerPayment = 'Paiement Client',

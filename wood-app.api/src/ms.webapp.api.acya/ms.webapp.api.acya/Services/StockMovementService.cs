@@ -34,53 +34,61 @@ namespace ms.webapp.api.acya.api.Services
                 salesSiteId, from, to);
         }
 
-        private async Task<IEnumerable<StockMovementTimelineDto>> BuildTimeline(Expression<Func<Merchandise, bool>> merchPredicate, int salesSiteId, DateTime? from, DateTime? to)
+        private static bool IsStandardPackageReference(string? packageRef)
         {
-            // First, retrieve the primary merchandise to verify if it represents a standard package reference
+            var normalized = packageRef?.Trim().Trim('"');
+            return string.IsNullOrEmpty(normalized) ||
+                   normalized.Equals("Standart", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.Equals("Standard", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task<List<int>> ResolveMatchingMerchandiseIdsAsync(Expression<Func<Merchandise, bool>> merchPredicate)
+        {
             var targetMerch = await _context.Merchandises
                 .Where(merchPredicate)
                 .Where(m => !m.IsDeleted)
                 .FirstOrDefaultAsync();
 
-            List<int> matchingMerchandiseIds;
-
-            if (targetMerch != null && 
-                (string.IsNullOrEmpty(targetMerch.PackageReference) || 
-                 targetMerch.PackageReference.Equals("Standart", StringComparison.OrdinalIgnoreCase) || 
-                 targetMerch.PackageReference.Equals("Standard", StringComparison.OrdinalIgnoreCase)))
+            if (targetMerch != null && IsStandardPackageReference(targetMerch.PackageReference))
             {
                 // NOTE: Focus count on the article itself by combining all standard/empty package records
-                matchingMerchandiseIds = await _context.Merchandises
-                    .Where(m => m.ArticleId == targetMerch.ArticleId && 
-                               (string.IsNullOrEmpty(m.PackageReference) || 
-                                m.PackageReference.ToLower() == "standart" || 
-                                m.PackageReference.ToLower() == "standard"))
+                return await _context.Merchandises
+                    .Where(m => m.ArticleId == targetMerch.ArticleId &&
+                               (string.IsNullOrEmpty(m.PackageReference) ||
+                                m.PackageReference.ToLower() == "standart" ||
+                                m.PackageReference.ToLower() == "standard" ||
+                                m.PackageReference.ToLower() == "\"standart\"" ||
+                                m.PackageReference.ToLower() == "\"standard\""))
                     .Where(m => !m.IsDeleted)
                     .Select(m => m.Id)
                     .ToListAsync();
             }
-            else
-            {
-                matchingMerchandiseIds = await _context.Merchandises
-                    .Where(merchPredicate)
-                    .Where(m => !m.IsDeleted)
-                    .Select(m => m.Id)
-                    .ToListAsync();
-            }
+
+            return await _context.Merchandises
+                .Where(merchPredicate)
+                .Where(m => !m.IsDeleted)
+                .Select(m => m.Id)
+                .ToListAsync();
+        }
+
+        private async Task<List<StockMovementTimelineDto>> BuildChronologicalTimelineAsync(Expression<Func<Merchandise, bool>> merchPredicate, int salesSiteId)
+        {
+            var matchingMerchandiseIds = await ResolveMatchingMerchandiseIdsAsync(merchPredicate);
 
             if (!matchingMerchandiseIds.Any())
             {
                 return new List<StockMovementTimelineDto>();
             }
 
-            // Get all documents for the site and matching merchandises ordered by date
+            // Physical stock-impacting document types.
+            // Note: supplierInvoiceReturn (AVF) is a financial credit note in DocumentController.noStockTypes
+            // and never mutates tbl_stock; physical supplier returns use supplierMerchandiseReturn (RMF).
             var stockImpactingTypes = new[]
             {
                 DocumentTypes.supplierReceipt,
                 DocumentTypes.customerDeliveryNote,
                 DocumentTypes.stockTransfer,
                 DocumentTypes.customerInvoiceReturn,
-                DocumentTypes.supplierInvoiceReturn,
                 DocumentTypes.supplierMerchandiseReturn,
                 DocumentTypes.inventory,
                 DocumentTypes.supplierInvoice,
@@ -90,24 +98,33 @@ namespace ms.webapp.api.acya.api.Services
             var movementsQuery = from dm in _context.DocumentMerchandises
                                  join d in _context.Documents on dm.DocumentId equals d.Id
                                  join m in _context.Merchandises on dm.MerchandiseId equals m.Id
-                                 where dm.MerchandiseId.HasValue && matchingMerchandiseIds.Contains(dm.MerchandiseId.Value) 
-                                       && d.SalesSiteId == salesSiteId 
-                                       && !d.IsDeleted 
+                                 where dm.MerchandiseId.HasValue && matchingMerchandiseIds.Contains(dm.MerchandiseId.Value)
+                                       && d.SalesSiteId == salesSiteId
+                                       && !d.IsDeleted
                                        && !m.IsDeleted
+                                       && d.Isservice != true
+                                       && dm.Type == LineType.Merchandise
                                        && d.Type.HasValue && stockImpactingTypes.Contains(d.Type.Value)
                                  select new
                                  {
+                                     DocumentMerchandiseId = dm.Id,
                                      dm.DocumentId,
                                      d.CreationDate,
                                      dm.Quantity,
                                      d.StockTransactionType,
                                      d.Type,
+                                     d.DocStatus,
                                      d.DocNumber,
                                      d.Description,
                                      m.PackageReference
                                  };
 
-            var movements = await movementsQuery.OrderBy(x => x.CreationDate).ToListAsync();
+            // Deterministic chronological order: CreationDate ASC, then DocumentId ASC, then DocumentMerchandiseId ASC
+            var movements = await movementsQuery
+                .OrderBy(x => x.CreationDate)
+                .ThenBy(x => x.DocumentId)
+                .ThenBy(x => x.DocumentMerchandiseId)
+                .ToListAsync();
 
             var movementDocumentIds = movements.Select(m => m.DocumentId).Distinct().ToList();
 
@@ -130,21 +147,31 @@ namespace ms.webapp.api.acya.api.Services
                     .ToListAsync();
             }
 
-            var filteredMovements = movements.Where(mov => 
+            var filteredMovements = movements.Where(mov =>
             {
+                // Inventories only mutate tbl_stock upon validation (InventoryController.ValidateInventory sets DocStatus.Validated and TransactionType.Add).
+                // Unvalidated (Pending/Created/etc.) inventories do not affect physical stock.
+                if (mov.Type == DocumentTypes.inventory)
+                {
+                    if (mov.DocStatus != DocStatus.Validated || mov.StockTransactionType == TransactionType.None)
+                    {
+                        return false;
+                    }
+                }
+
                 if (mov.Type == DocumentTypes.customerInvoice || mov.Type == DocumentTypes.supplierInvoice)
                 {
                     // Check if this invoice is linked to a delivery note / receipt (either parent or child of a BL/SR)
-                    bool hasLinkedDeliveryNote = relationships.Any(r => 
-                        (r.ParentDocumentId == mov.DocumentId && 
-                         r.ChildDocument != null && 
+                    bool hasLinkedDeliveryNote = relationships.Any(r =>
+                        (r.ParentDocumentId == mov.DocumentId &&
+                         r.ChildDocument != null &&
                          (r.ChildDocument.Type == DocumentTypes.customerDeliveryNote || r.ChildDocument.Type == DocumentTypes.supplierReceipt))
                         ||
-                        (r.ChildDocumentId == mov.DocumentId && 
-                         r.ParentDocument != null && 
+                        (r.ChildDocumentId == mov.DocumentId &&
+                         r.ParentDocument != null &&
                          (r.ParentDocument.Type == DocumentTypes.customerDeliveryNote || r.ParentDocument.Type == DocumentTypes.supplierReceipt))
                     );
-                        
+
                     if (hasLinkedDeliveryNote)
                     {
                         // Skip this invoice, because the physical stock movement was already recorded by the BL/SR
@@ -210,9 +237,9 @@ namespace ms.webapp.api.acya.api.Services
                     if (transfer != null)
                     {
                         if (transfer.ExitDocumentId == mov.DocumentId)
-                            counterpartSiteName = transfer.ReceiptDocument?.SalesSite?.Address ?? "Unknown";
+                            counterpartSiteName = transfer.ReceiptDocument?.SalesSite?.Address ?? "Inconnu";
                         else
-                            counterpartSiteName = transfer.ExitDocument?.SalesSite?.Address ?? "Unknown";
+                            counterpartSiteName = transfer.ExitDocument?.SalesSite?.Address ?? "Inconnu";
                     }
                 }
 
@@ -231,8 +258,15 @@ namespace ms.webapp.api.acya.api.Services
                 });
             }
 
-            // Apply date filters AFTER computing the running total from history
-            IEnumerable<StockMovementTimelineDto> filtered = result;
+            return result;
+        }
+
+        private async Task<IEnumerable<StockMovementTimelineDto>> BuildTimeline(Expression<Func<Merchandise, bool>> merchPredicate, int salesSiteId, DateTime? from, DateTime? to)
+        {
+            var chronological = await BuildChronologicalTimelineAsync(merchPredicate, salesSiteId);
+
+            // Apply date filters AFTER computing the running total from full chronological history
+            IEnumerable<StockMovementTimelineDto> filtered = chronological;
             if (from.HasValue)
             {
                 filtered = filtered.Where(r => r.Date >= from.Value);
@@ -244,7 +278,11 @@ namespace ms.webapp.api.acya.api.Services
                 filtered = filtered.Where(r => r.Date <= toDate);
             }
 
-            return filtered.OrderByDescending(r => r.Date).ToList();
+            // Reverse the already-ordered chronological sequence so latest movements appear first
+            // and equal-timestamp movements preserve exact inverse chronological running balances.
+            var displayList = filtered.ToList();
+            displayList.Reverse();
+            return displayList;
         }
 
         public async Task<StockMovementSummaryDto> GetSummaryAsync(int merchandiseId, int salesSiteId)
@@ -256,20 +294,10 @@ namespace ms.webapp.api.acya.api.Services
             double currentStock = 0;
             string? unit = null;
 
-            if (targetMerch != null && 
-                (string.IsNullOrEmpty(targetMerch.PackageReference) || 
-                 targetMerch.PackageReference.Equals("Standart", StringComparison.OrdinalIgnoreCase) || 
-                 targetMerch.PackageReference.Equals("Standard", StringComparison.OrdinalIgnoreCase)))
+            if (targetMerch != null && IsStandardPackageReference(targetMerch.PackageReference))
             {
                 // NOTE: standard packages (Standard/Standart/null) are grouped to sum total stock
-                var standardMerchIds = await _context.Merchandises
-                    .Where(m => m.ArticleId == targetMerch.ArticleId && 
-                               (string.IsNullOrEmpty(m.PackageReference) || 
-                                m.PackageReference.ToLower() == "standart" || 
-                                m.PackageReference.ToLower() == "standard"))
-                    .Where(m => !m.IsDeleted)
-                    .Select(m => m.Id)
-                    .ToListAsync();
+                var standardMerchIds = await ResolveMatchingMerchandiseIdsAsync(m => m.Id == merchandiseId);
 
                 currentStock = await _context.Stocks
                     .Where(s => standardMerchIds.Contains(s.MerchandiseId) && s.SalesSiteId == salesSiteId)
@@ -282,14 +310,14 @@ namespace ms.webapp.api.acya.api.Services
                 var stock = await _context.Stocks
                     .Include(s => s.Merchandises).ThenInclude(m => m!.Articles)
                     .FirstOrDefaultAsync(s => s.MerchandiseId == merchandiseId && s.SalesSiteId == salesSiteId);
-                
+
                 currentStock = stock?.Quantity ?? 0;
                 unit = stock?.Merchandises?.Articles?.Unit;
             }
 
             // Get all time history to compute totals
-            var timeline = await BuildTimeline(m => m.Id == merchandiseId, salesSiteId, null, null);
-            
+            var timeline = await BuildChronologicalTimelineAsync(m => m.Id == merchandiseId, salesSiteId);
+
             return new StockMovementSummaryDto
             {
                 CurrentStock = currentStock,
@@ -301,27 +329,19 @@ namespace ms.webapp.api.acya.api.Services
 
         public async Task<StockMovementReconciliationDto> ReconcileAsync(int merchandiseId, int salesSiteId)
         {
-            var timeline = await BuildTimeline(m => m.Id == merchandiseId, salesSiteId, null, null);
-            var latest = timeline.OrderByDescending(t => t.Date).FirstOrDefault();
-            
+            // Derive computed stock strictly from the final chronological running balance,
+            // never from presentation/display ordering.
+            var chronologicalTimeline = await BuildChronologicalTimelineAsync(m => m.Id == merchandiseId, salesSiteId);
+            double computed = chronologicalTimeline.LastOrDefault()?.QuantityAfter ?? 0;
+
             double actual = 0;
             var targetMerch = await _context.Merchandises
                 .FirstOrDefaultAsync(m => m.Id == merchandiseId && !m.IsDeleted);
 
-            if (targetMerch != null && 
-                (string.IsNullOrEmpty(targetMerch.PackageReference) || 
-                 targetMerch.PackageReference.Equals("Standart", StringComparison.OrdinalIgnoreCase) || 
-                 targetMerch.PackageReference.Equals("Standard", StringComparison.OrdinalIgnoreCase)))
+            if (targetMerch != null && IsStandardPackageReference(targetMerch.PackageReference))
             {
                 // NOTE: standard packages (Standard/Standart/null) are grouped to sum actual stock for reconciliation
-                var standardMerchIds = await _context.Merchandises
-                    .Where(m => m.ArticleId == targetMerch.ArticleId && 
-                               (string.IsNullOrEmpty(m.PackageReference) || 
-                                m.PackageReference.ToLower() == "standart" || 
-                                m.PackageReference.ToLower() == "standard"))
-                    .Where(m => !m.IsDeleted)
-                    .Select(m => m.Id)
-                    .ToListAsync();
+                var standardMerchIds = await ResolveMatchingMerchandiseIdsAsync(m => m.Id == merchandiseId);
 
                 actual = await _context.Stocks
                     .Where(s => standardMerchIds.Contains(s.MerchandiseId) && s.SalesSiteId == salesSiteId)
@@ -333,8 +353,6 @@ namespace ms.webapp.api.acya.api.Services
                     .FirstOrDefaultAsync(s => s.MerchandiseId == merchandiseId && s.SalesSiteId == salesSiteId);
                 actual = stock?.Quantity ?? 0;
             }
-
-            double computed = latest?.QuantityAfter ?? 0;
 
             return new StockMovementReconciliationDto
             {

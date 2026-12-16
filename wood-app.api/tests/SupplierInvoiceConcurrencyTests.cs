@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Moq;
 using ms.webapp.api.acya.api.Controllers;
 using ms.webapp.api.acya.api.Interfaces;
@@ -32,6 +33,7 @@ namespace ms.webapp.api.acya.tests
             // schema validation must fail-closed BEFORE any SQL execution.
             var options = new DbContextOptionsBuilder<WoodAppContext>()
                 .UseNpgsql("Host=127.0.0.1;Port=5432;Database=nonexistent;Username=postgres;Password=dummy")
+                .ReplaceService<IModelCacheKeyFactory, TenantModelCacheKeyFactory>()
                 .Options;
 
             var maliciousTenant = new TenantContext

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { formatQuantity } from '@/lib/measurement-units';
+import { getStockMovementTypeLabel } from '@/lib/stock-movement-labels';
 import { useQuery } from '@tanstack/react-query';
 import { useSites } from '@/hooks/use-enterprise';
 import { useArticles } from '@/hooks/use-articles';
@@ -501,14 +502,17 @@ export function StockTimelinePanel() {
                           <span className="font-mono font-bold text-stone-900 dark:text-stone-50 text-xs">
                             {movement.documentNumber || 'Sans Référence'}
                           </span>
-                          <Badge className={`text-[8px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
+                          <Badge className={`text-[10px] font-bold tracking-wide px-2 py-0.5 rounded-md ${
                             isTransfer 
                               ? 'bg-blue-50 text-blue-700 dark:bg-blue-955' 
                               : isIn 
                                 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-955' 
                                 : 'bg-rose-50 text-rose-700 dark:bg-rose-955'
                           }`}>
-                            {movement.documentType || (isTransfer ? 'Transfert' : isIn ? 'Entrée' : 'Sortie')}
+                            {getStockMovementTypeLabel(movement.documentType, {
+                              isTransfer,
+                              quantityDelta: movement.quantityDelta,
+                            })}
                           </Badge>
                           {movement.packageNumber && (
                             <Badge className="text-[8px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300 rounded-md">

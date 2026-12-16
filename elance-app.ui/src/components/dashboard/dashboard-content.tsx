@@ -100,13 +100,12 @@ import { cn } from '@/lib/utils';
 
 export function DashboardContent() {
   const router = useRouter();
-  const { hasAnyPermission, hasPermission } = usePermissionGuard();
+  const { hasAnyPermission, hasPermission, isAdmin } = usePermissionGuard();
   
   // NOTE: Auth store hook to fetch current logged-in user profile, role, and sales site context.
   const { user } = useAuthStore();
   const siteId = user?.defaultSiteId ? Number(user.defaultSiteId) : undefined;
   const siteName = user?.defaultSite || '';
-  const isAdmin = user?.role === 'Admin';
   
   // ── STATE MANAGEMENT ──
   // timelineDate filters both the movements in the horizontal caisse track and the dashboard payments list
@@ -1092,15 +1091,17 @@ export function DashboardContent() {
 
       </div>
 
-      {/* ── RECHERCHE APPROFONDIE DES REGLEMENTS ── */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.65, duration: 0.6 }}
-        className="mt-8"
-      >
-        <PaymentDeepSearchCard />
-      </motion.div>
+      {/* ── RECHERCHE APPROFONDIE DES REGLEMENTS (Admin / SuperAdmin only) ── */}
+      {isAdmin && (
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.65, duration: 0.6 }}
+          className="mt-8"
+        >
+          <PaymentDeepSearchCard />
+        </motion.div>
+      )}
 
       {/* ── DIALOG FOR CAISSE MOVEMENT (ENTREE / SORTIE) ── */}
       <Dialog 

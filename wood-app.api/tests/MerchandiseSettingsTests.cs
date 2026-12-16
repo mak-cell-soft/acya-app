@@ -588,6 +588,7 @@ namespace ms.webapp.api.acya.tests
             // to verify actual PostgreSQL INSERT SQL generation and DDL default metadata.
             var npgsqlOptions = new DbContextOptionsBuilder<WoodAppContext>()
                 .UseNpgsql("Host=127.0.0.1;Port=5432;Database=sql_gen_only;Username=postgres;Password=unused")
+                .ReplaceService<IModelCacheKeyFactory, TenantModelCacheKeyFactory>()
                 .Options;
 
             var tenantContext = new TenantContext
