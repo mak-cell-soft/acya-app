@@ -6,8 +6,9 @@ namespace ms.webapp.api.acya.core.Entities
     public class CaisseMovement : IEntity, IAuditable
     {
         public int Id { get; set; }
-        public int SalesSiteId { get; set; }
+        public int? SalesSiteId { get; set; }
         public SalesSite? SalesSite { get; set; }
+        public Guid? TransferGroupId { get; set; }
         public DateTime MovementDate { get; set; }
         public string Type { get; set; } = "ENTREE"; // ENTREE | SORTIE
         public string Reason { get; set; } = "ENCAISSEMENT"; // ENCAISSEMENT | VERSEMENT_BANQUE | DEPENSE | INIT | RECTIFICATION
@@ -24,11 +25,18 @@ namespace ms.webapp.api.acya.core.Entities
         public DateTime? UpdatedAt { get; set; }
         public int? CreatedByUserId { get; set; }
         public bool IsDeleted { get; set; }
+        public string? IdempotencyKey { get; set; }
+        public string Status { get; set; } = "ACTIVE";
+        public int? ReversalOfMovementId { get; set; }
+        public DateTime? ReversedAt { get; set; }
+        public int? ReversedByUserId { get; set; }
+        public string? ReversalReason { get; set; }
 
         public CaisseMovement()
         {
             CreatedAt = DateTime.UtcNow;
             IsDeleted = false;
+            Status = "ACTIVE";
         }
     }
 }

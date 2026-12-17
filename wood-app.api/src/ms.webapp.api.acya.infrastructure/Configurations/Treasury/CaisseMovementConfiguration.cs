@@ -22,13 +22,21 @@ namespace ms.webapp.api.acya.infrastructure.Configurations.Treasury
             entity.Property(e => e.CreatedByUserId).HasColumnName("CreatedByUserId");
             entity.Property(e => e.CreatedAt).HasColumnName("CreatedAt");
             entity.Property(e => e.IsDeleted).HasColumnName("IsDeleted");
+            entity.Property(e => e.IdempotencyKey).HasColumnName("IdempotencyKey").HasMaxLength(100);
+            entity.Property(e => e.Status).HasColumnName("Status").HasMaxLength(20).HasDefaultValue("ACTIVE");
+            entity.Property(e => e.TransferGroupId).HasColumnName("TransferGroupId");
+            entity.Property(e => e.ReversalOfMovementId).HasColumnName("ReversalOfMovementId");
+            entity.Property(e => e.ReversedAt).HasColumnName("ReversedAt");
+            entity.Property(e => e.ReversedByUserId).HasColumnName("ReversedByUserId");
+            entity.Property(e => e.ReversalReason).HasColumnName("ReversalReason").HasMaxLength(500);
             
             entity.Ignore(e => e.CreatedBy);
             entity.Ignore(e => e.UpdatedAt);
 
             entity.HasOne(e => e.SalesSite)
                 .WithMany()
-                .HasForeignKey(e => e.SalesSiteId);
+                .HasForeignKey(e => e.SalesSiteId)
+                .IsRequired(false);
 
             entity.HasOne(e => e.BankDeposit)
                 .WithMany()

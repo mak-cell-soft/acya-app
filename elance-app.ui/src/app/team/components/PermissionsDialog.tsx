@@ -28,6 +28,7 @@ import {
   Settings,
   HardHat,
   Factory,
+  Wallet,
   LucideIcon
 } from 'lucide-react';
 import { AppUser } from '@/types/team';
@@ -60,6 +61,7 @@ const MODULE_ICONS: Record<string, LucideIcon> = {
   Settings,
   HardHat,
   Factory,
+  Wallet,
 };
 
 const DEFAULT_PERMISSIONS: AppPermissionsMap = {
@@ -72,6 +74,19 @@ const DEFAULT_PERMISSIONS: AppPermissionsMap = {
   stock: { canRead: true, canAdd: false, canUpdate: false, canDelete: false },
   inventory: { canRead: true, canAdd: false, canUpdate: false, canDelete: false },
   accounting: { canRead: true, canAdd: false, canUpdate: false, canDelete: false },
+  caisse: {
+    canRead: true,
+    canAdd: false,
+    canUpdate: false,
+    canDelete: false,
+    canApprovisionner: false,
+    canRemiseCentrale: false,
+    canDepenseDivers: false,
+    canInitSolde: false,
+    canAutreEntree: false,
+    canReverse: false,
+    canViewExpenseHistory: false,
+  },
   vehicles: { canRead: true, canAdd: false, canUpdate: false, canDelete: false },
   chantier: { canRead: true, canAdd: false, canUpdate: false, canDelete: false },
   production: { canRead: true, canAdd: false, canUpdate: false, canDelete: false },

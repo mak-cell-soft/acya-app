@@ -137,9 +137,47 @@ namespace ms.webapp.api.acya.Services.Integrations.Qwerty
 
         public List<QwertyOperationDto> MapCaisseMovements(IEnumerable<CaisseMovement> movements)
         {
+            return MapCaisseMovements(movements, null, null);
+        }
+
+        public List<QwertyOperationDto> MapCaisseMovements(
+            IEnumerable<CaisseMovement> movements,
+            IReadOnlyDictionary<string, string>? accountMappings,
+            IReadOnlyDictionary<int, CaisseMovement>? originalMovementsById = null)
+        {
+            var movementList = movements.ToList();
             var operations = new List<QwertyOperationDto>();
 
-            foreach (var cm in movements)
+            // Build combined lookup for resolving original movement on reversal counter-entries
+            var lookup = new Dictionary<int, CaisseMovement>();
+            if (originalMovementsById != null)
+            {
+                foreach (var kvp in originalMovementsById)
+                {
+                    lookup[kvp.Key] = kvp.Value;
+                }
+            }
+            foreach (var cm in movementList)
+            {
+                if (cm.Id > 0 && !lookup.ContainsKey(cm.Id))
+                {
+                    lookup[cm.Id] = cm;
+                }
+            }
+
+            var normalizedMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (accountMappings != null)
+            {
+                foreach (var kvp in accountMappings)
+                {
+                    if (!string.IsNullOrWhiteSpace(kvp.Key) && !string.IsNullOrWhiteSpace(kvp.Value))
+                    {
+                        normalizedMappings[kvp.Key.Trim()] = kvp.Value.Trim();
+                    }
+                }
+            }
+
+            foreach (var cm in movementList)
             {
                 var isEntree = string.Equals(cm.Type, "ENTREE", StringComparison.OrdinalIgnoreCase);
 
@@ -150,24 +188,35 @@ namespace ms.webapp.api.acya.Services.Integrations.Qwerty
                     Libelle = !string.IsNullOrWhiteSpace(cm.Notes) ? cm.Notes : (!string.IsNullOrWhiteSpace(cm.Reason) ? cm.Reason : "Mouvement de caisse")
                 };
 
-                // Counterparty if payment is attached
-                if (cm.Payment?.Customer != null)
+                // Counterparty resolution:
+                // 1. Payment-linked movements resolve directly to Customer/Supplier tier.
+                // 2. Reversal counter-entries preserve the exact counterpart of the reversed original movement.
+                // 3. Manual movements require explicit tenant-configured AppVariables mapping (Nature = "QwertyCaisseAccount").
+                CaisseMovement? originalMovement = null;
+                if (cm.ReversalOfMovementId.HasValue)
                 {
-                    var isSupplier = cm.Payment.Customer.Type == CounterPartType.Supplier;
+                    lookup.TryGetValue(cm.ReversalOfMovementId.Value, out originalMovement);
+                }
+
+                var effectiveCounterpartSource = originalMovement ?? cm;
+
+                if (effectiveCounterpartSource.Payment?.Customer != null)
+                {
+                    var isSupplier = effectiveCounterpartSource.Payment.Customer.Type == CounterPartType.Supplier;
                     if (isSupplier)
                     {
-                        op.Fournisseur = ResolveTierCode(cm.Payment.Customer, "FR");
-                        op.FournisseurCreation = BuildTierCreation(cm.Payment.Customer, op.Fournisseur);
+                        op.Fournisseur = ResolveTierCode(effectiveCounterpartSource.Payment.Customer, "FR");
+                        op.FournisseurCreation = BuildTierCreation(effectiveCounterpartSource.Payment.Customer, op.Fournisseur);
                     }
                     else
                     {
-                        op.Client = ResolveTierCode(cm.Payment.Customer, "CL");
-                        op.ClientCreation = BuildTierCreation(cm.Payment.Customer, op.Client);
+                        op.Client = ResolveTierCode(effectiveCounterpartSource.Payment.Customer, "CL");
+                        op.ClientCreation = BuildTierCreation(effectiveCounterpartSource.Payment.Customer, op.Client);
                     }
                 }
                 else
                 {
-                    op.ContrePartie = "532000"; // Compte caisse générale
+                    op.ContrePartie = ResolveConfiguredCaisseAccount(cm, originalMovement, normalizedMappings);
                 }
 
                 var amount = Math.Round(cm.Amount, 3);
@@ -181,6 +230,45 @@ namespace ms.webapp.api.acya.Services.Integrations.Qwerty
             }
 
             return operations;
+        }
+
+        private static string ResolveConfiguredCaisseAccount(
+            CaisseMovement movement,
+            CaisseMovement? originalMovement,
+            IReadOnlyDictionary<string, string> mappings)
+        {
+            string rawReason = (originalMovement?.Reason ?? movement.Reason ?? string.Empty).Trim().ToUpperInvariant();
+
+            // Map specialized reversal reasons back to their canonical origin reason when original wasn't preloaded
+            string canonicalReason = rawReason switch
+            {
+                "REMISE_CENTRALE_ANNULATION" => "REMISE_CENTRALE",
+                "APPROVISIONNEMENT_CENTRALE_ANNULATION" => "APPROVISIONNEMENT_CENTRALE",
+                _ => rawReason
+            };
+
+            if (string.IsNullOrWhiteSpace(canonicalReason))
+            {
+                throw new InvalidOperationException(
+                    $"Configuration comptable Qwerty manquante : le mouvement de caisse #{movement.Id} ne possède aucun motif (Reason).");
+            }
+
+            if (mappings.TryGetValue(canonicalReason, out var account) && !string.IsNullOrWhiteSpace(account))
+            {
+                return account;
+            }
+
+            // Central leg of an internal replenishment transfer shares the APPROVISIONNEMENT transit account if not overridden
+            if (canonicalReason == "APPROVISIONNEMENT_CENTRALE"
+                && mappings.TryGetValue("APPROVISIONNEMENT", out var approAccount)
+                && !string.IsNullOrWhiteSpace(approAccount))
+            {
+                return approAccount;
+            }
+
+            throw new InvalidOperationException(
+                $"Configuration comptable Qwerty manquante pour le motif de caisse '{canonicalReason}' (mouvement #{movement.Id}). " +
+                $"Veuillez configurer une variable applicative active (Nature='QwertyCaisseAccount', Name='{canonicalReason}', ValueText='<code compte validé par le comptable>').");
         }
 
         public List<QwertyOperationDto> MapHoldingTaxes(IEnumerable<HoldingTax> holdingTaxes)

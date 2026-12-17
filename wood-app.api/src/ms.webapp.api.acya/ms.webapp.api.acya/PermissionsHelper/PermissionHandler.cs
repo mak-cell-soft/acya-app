@@ -25,8 +25,9 @@ namespace ms.webapp.api.acya.PermissionsHelper
     {
         protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
         {
-            // SuperAdmin (Role 10) implicitly passes all permission checks
-            if (context.User.IsInRole("SuperAdmin"))
+            // SuperAdmin (Role 10) and Admin (Role 20) retain administrative access for Caisse policies
+            if (context.User.IsInRole("SuperAdmin")
+                || (context.User.IsInRole("Admin") && requirement.Module.Equals("Caisse", StringComparison.OrdinalIgnoreCase)))
             {
                 context.Succeed(requirement);
                 return Task.CompletedTask;

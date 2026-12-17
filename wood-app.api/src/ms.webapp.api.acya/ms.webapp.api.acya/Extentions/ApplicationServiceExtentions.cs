@@ -80,6 +80,8 @@ namespace ms.webapp.api.acya.api.Extentions
       services.AddScoped<BankDepositRepository>();
       services.AddScoped<BankTransactionRepository>();
       services.AddScoped<CaisseMovementRepository>();
+      services.AddSingleton<ICaisseLockProvider, PostgresCaisseLockProvider>();
+      services.AddScoped<ICaisseService, CaisseService>();
       services.AddScoped<UserPermissionsRepository>();
       services.AddScoped<AuditTrailInterceptor>();
 

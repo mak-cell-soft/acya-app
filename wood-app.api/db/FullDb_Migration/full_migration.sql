@@ -1973,3 +1973,76 @@ CREATE INDEX IF NOT EXISTS ix_tbl_stock_transfer_pending_date
 CREATE INDEX IF NOT EXISTS idx_tbl_payments_documentid_active
     ON tbl_payments (documentid)
     WHERE isdeleted = false;
+
+-- From v0.49: Cash Register Wave 1 — Financial Integrity Foundation
+ALTER TABLE "tbl_caisse_movements"
+    ADD COLUMN IF NOT EXISTS "IdempotencyKey" VARCHAR(100) NULL,
+    ADD COLUMN IF NOT EXISTS "Status" VARCHAR(20) NOT NULL DEFAULT 'ACTIVE';
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_caissemovements_amount_positive' AND conrelid = 'tbl_caisse_movements'::regclass) THEN
+        ALTER TABLE "tbl_caisse_movements"
+            ADD CONSTRAINT chk_caissemovements_amount_positive CHECK ("Amount" > 0);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_caissemovements_type_valid' AND conrelid = 'tbl_caisse_movements'::regclass) THEN
+        ALTER TABLE "tbl_caisse_movements"
+            ADD CONSTRAINT chk_caissemovements_type_valid CHECK ("Type" IN ('ENTREE', 'SORTIE'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_caissemovements_status_valid' AND conrelid = 'tbl_caisse_movements'::regclass) THEN
+        ALTER TABLE "tbl_caisse_movements"
+            ADD CONSTRAINT chk_caissemovements_status_valid CHECK ("Status" IN ('ACTIVE', 'REVERSED'));
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_caissemovements_idempotency_key
+    ON "tbl_caisse_movements" ("IdempotencyKey")
+    WHERE "IdempotencyKey" IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_caissemovements_solde_initial_site
+    ON "tbl_caisse_movements" ("SalesSiteId")
+    WHERE "Reason" = 'SOLDE_INITIAL';
+
+CREATE INDEX IF NOT EXISTS idx_caissemovements_site_date
+    ON "tbl_caisse_movements" ("SalesSiteId", "MovementDate" DESC);
+
+-- From v0.50: Cash Register Wave 2 — Atomic Cash Transfers (Caisse Principale <-> POS)
+ALTER TABLE "tbl_caisse_movements"
+    ALTER COLUMN "SalesSiteId" DROP NOT NULL,
+    ADD COLUMN IF NOT EXISTS "TransferGroupId" UUID NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_caissemovements_site_or_central' AND conrelid = 'tbl_caisse_movements'::regclass) THEN
+        ALTER TABLE "tbl_caisse_movements"
+            ADD CONSTRAINT chk_caissemovements_site_or_central
+            CHECK (
+                "SalesSiteId" IS NOT NULL
+                OR "Reason" IN ('APPROVISIONNEMENT_CENTRALE', 'APPROVISIONNEMENT_CENTRALE_ANNULATION')
+            );
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_caissemovements_transfer_group_id
+    ON "tbl_caisse_movements" ("TransferGroupId")
+    WHERE "TransferGroupId" IS NOT NULL;
+
+-- From v0.51: Cash Register Wave 3 — Auditable Reversals & Immutability
+ALTER TABLE "tbl_caisse_movements"
+    ADD COLUMN IF NOT EXISTS "ReversalOfMovementId" INT NULL REFERENCES "tbl_caisse_movements"("id"),
+    ADD COLUMN IF NOT EXISTS "ReversedAt" TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS "ReversedByUserId" INT NULL REFERENCES "tbl_app_user"("id"),
+    ADD COLUMN IF NOT EXISTS "ReversalReason" VARCHAR(500) NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_caissemovements_reversal_not_self' AND conrelid = 'tbl_caisse_movements'::regclass) THEN
+        ALTER TABLE "tbl_caisse_movements"
+            ADD CONSTRAINT chk_caissemovements_reversal_not_self
+            CHECK ("ReversalOfMovementId" IS NULL OR "ReversalOfMovementId" <> "id");
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_caissemovements_reversal_of
+    ON "tbl_caisse_movements" ("ReversalOfMovementId")
+    WHERE "ReversalOfMovementId" IS NOT NULL;

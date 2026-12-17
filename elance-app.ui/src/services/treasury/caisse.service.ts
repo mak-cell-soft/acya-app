@@ -40,8 +40,21 @@ export const caisseService = {
     return response.data;
   },
 
+  reverseMovement: async (id: number, reason: string) => {
+    const response = await api.post(`/Caisse/movement/${id}/reverse`, { reason });
+    return response.data;
+  },
+
   getNextReference: async () => {
     const response = await api.get('/Caisse/next-reference');
+    return response.data;
+  },
+
+  getExpenses: async (
+    siteId: number,
+    params?: { date?: string; fromDate?: string; toDate?: string; page?: number; pageSize?: number }
+  ) => {
+    const response = await api.get(`/Caisse/expenses/${siteId}`, { params });
     return response.data;
   }
 };

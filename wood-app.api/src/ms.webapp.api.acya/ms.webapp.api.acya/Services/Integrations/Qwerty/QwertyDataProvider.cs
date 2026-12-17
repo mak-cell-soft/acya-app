@@ -195,6 +195,45 @@ namespace ms.webapp.api.acya.Services.Integrations.Qwerty
             return movements.OrderBy(m => m.MovementDate).ToList();
         }
 
+        public async Task<Dictionary<string, string>> GetCaisseAccountMappingsAsync()
+        {
+            var vars = await _context.AppVariables
+                .AsNoTracking()
+                .Where(v => v.Nature == "QwertyCaisseAccount"
+                         && v.isActive == true
+                         && v.isDeleted != true
+                         && v.Name != null)
+                .ToListAsync();
+
+            var mappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var v in vars)
+            {
+                var key = v.Name?.Trim();
+                var account = v.ValueText?.Trim();
+                if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(account))
+                {
+                    mappings[key] = account;
+                }
+            }
+
+            return mappings;
+        }
+
+        public async Task<Dictionary<int, CaisseMovement>> GetCaisseMovementsByIdsAsync(IEnumerable<int> ids)
+        {
+            var distinctIds = ids.Distinct().ToList();
+            if (distinctIds.Count == 0) return new Dictionary<int, CaisseMovement>();
+
+            var items = await _context.CaisseMovements
+                .AsNoTracking()
+                .Include(cm => cm.Payment)
+                    .ThenInclude(p => p!.Customer)
+                .Where(cm => distinctIds.Contains(cm.Id))
+                .ToListAsync();
+
+            return items.ToDictionary(m => m.Id);
+        }
+
         public async Task<List<HoldingTax>> GetHoldingTaxesAsync(int year, int month)
         {
             return await _context.HoldingTaxes

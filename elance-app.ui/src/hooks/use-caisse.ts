@@ -35,6 +35,15 @@ export function useCaisseApproLimit(siteId: number | undefined) {
   });
 }
 
+export function useCaisseExpenses(siteId: number | undefined, date?: Date, enabled: boolean = true) {
+  const dateStr = date ? date.toISOString().split('T')[0] : undefined;
+  return useQuery({
+    queryKey: ['caisse', 'expenses', siteId, dateStr ?? 'today'],
+    queryFn: () => caisseService.getExpenses(siteId!, dateStr ? { date: dateStr } : undefined),
+    enabled: !!siteId && enabled,
+  });
+}
+
 /**
  * Hook to add a cash movement (ENTREE / SORTIE).
  */
@@ -50,11 +59,15 @@ export function useAddCaisseMovement() {
       reference?: string;
       notes?: string;
       createdByUserId?: string;
+      idempotencyKey?: string;
     }) => caisseService.addMovement(movement),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['caisse', 'balance', variables.salesSiteId] });
       queryClient.invalidateQueries({ queryKey: ['caisse', 'movements', variables.salesSiteId] });
+      queryClient.invalidateQueries({ queryKey: ['caisse', 'expenses', variables.salesSiteId] });
       queryClient.invalidateQueries({ queryKey: ['caisse', 'appro-limit', variables.salesSiteId] });
+      queryClient.invalidateQueries({ queryKey: ['treasury', 'caisse-principale'] });
+      queryClient.invalidateQueries({ queryKey: ['treasury', 'all-caisses'] });
       toast.success('Mouvement de caisse enregistré avec succès');
     },
     onError: (error: any) => {
@@ -66,22 +79,26 @@ export function useAddCaisseMovement() {
 }
 
 /**
- * Hook to delete a manual cash movement.
+ * Hook to audibly reverse a manual cash movement (replaces hard delete).
  */
-export function useDeleteCaisseMovement() {
+export function useReverseCaisseMovement() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id }: { id: number; salesSiteId: number }) => caisseService.deleteMovement(id),
+    mutationFn: ({ id, reason }: { id: number; reason: string; salesSiteId: number }) =>
+      caisseService.reverseMovement(id, reason),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['caisse', 'balance', variables.salesSiteId] });
       queryClient.invalidateQueries({ queryKey: ['caisse', 'movements', variables.salesSiteId] });
-      queryClient.invalidateQueries({ queryKey: ['caisse', 'appro-limit', variables.salesSiteId] });
-      toast.success('Mouvement supprimé avec succès');
+      queryClient.invalidateQueries({ queryKey: ['caisse', 'expenses', variables.salesSiteId] });
+      queryClient.invalidateQueries({ queryKey: ['treasury', 'caisse-principale'] });
+      queryClient.invalidateQueries({ queryKey: ['treasury', 'all-caisses'] });
+      toast.success('Mouvement annulé avec succès (contre-écriture générée)');
     },
     onError: (error: any) => {
-      console.error('Error deleting caisse movement:', error);
-      toast.error('Erreur lors de la suppression du mouvement');
+      console.error('Error reversing caisse movement:', error);
+      const errorMsg = error.response?.data?.message || "Erreur lors de l'annulation du mouvement";
+      toast.error(errorMsg);
     },
   });
 }

@@ -20,6 +20,7 @@ namespace ms.webapp.api.acya.api.Services
         private readonly IAccountService _accountService;
         private readonly IBalanceService _balanceService;
         private readonly WoodAppContext _context;
+        private readonly CaisseMovementRepository _caisseMovementRepository;
 
         public PaymentService(
             IPaymentRepository paymentRepository,
@@ -28,7 +29,8 @@ namespace ms.webapp.api.acya.api.Services
             AppUserRepository appUserRepository,
             IAccountService accountService,
             IBalanceService balanceService,
-            WoodAppContext context)
+            WoodAppContext context,
+            CaisseMovementRepository? caisseMovementRepository = null)
         {
             _paymentRepository = paymentRepository;
             _documentRepository = documentRepository;
@@ -37,6 +39,7 @@ namespace ms.webapp.api.acya.api.Services
             _accountService = accountService;
             _balanceService = balanceService;
             _context = context;
+            _caisseMovementRepository = caisseMovementRepository ?? new CaisseMovementRepository(context);
         }
 
         public async Task<PaymentDto> GetByIdAsync(int paymentId)
@@ -839,21 +842,9 @@ namespace ms.webapp.api.acya.api.Services
             };
         }
 
-        private async Task<decimal> GetMainCashRegisterBalanceAsync()
+        private Task<decimal> GetMainCashRegisterBalanceAsync()
         {
-            var totalRemises = await _context.CaisseMovements
-                .Where(m => m.Reason == "REMISE_CENTRALE" && !m.IsDeleted)
-                .SumAsync(m => (decimal?)m.Amount ?? 0m);
-
-            var totalVersements = await _context.BankDeposits
-                .Where(d => (d.DepositType.ToUpper() == "ESPECE" || d.DepositType.ToUpper() == "CASH") && d.SalesSiteId == null && !d.IsDeleted)
-                .SumAsync(d => (decimal?)d.AmountHT ?? 0m);
-
-            var totalSupplierCashPayments = await _context.CaisseMovements
-                .Where(m => m.Reason == "REGLEMENT_FOURNISSEUR" && m.Type == "SORTIE" && !m.IsDeleted)
-                .SumAsync(m => (decimal?)m.Amount ?? 0m);
-
-            return totalRemises - totalVersements - totalSupplierCashPayments;
+            return _caisseMovementRepository.GetCaissePrincipaleBalanceAsync();
         }
 
         private async Task UpdateBalanceByDocumentTypeAsync(string? docType, int counterpartId, string lastTxType, DateTime txDate)

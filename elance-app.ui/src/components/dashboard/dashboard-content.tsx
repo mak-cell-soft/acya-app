@@ -3,13 +3,14 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/use-auth-store';
-import { 
-  useCaisseBalance, 
-  useCaisseMovements, 
-  useCaisseApproLimit,
-  useAddCaisseMovement, 
-  useDeleteCaisseMovement 
+import {
+  useCaisseBalance,
+  useCaisseMovements,
+  useCaisseExpenses,
+  useAddCaisseMovement,
+  useReverseCaisseMovement
 } from '@/hooks/use-caisse';
+import { resolveOperatorDisplayName } from '@/lib/user-display';
 import { useDashboardPayments } from '@/hooks/use-dashboard-payments';
 import { useStockHealthBySubCategory } from '@/hooks/use-analytics-kpis';
 import { useDocumentsByType } from '@/hooks/use-documents';
@@ -119,6 +120,23 @@ export function DashboardContent() {
   const [movementReason, setMovementReason] = React.useState<string>('');
   const [movementReference, setMovementReference] = React.useState<string>('');
   const [movementNotes, setMovementNotes] = React.useState<string>('');
+  const [movementIdempotencyKey, setMovementIdempotencyKey] = React.useState<string>('');
+
+  // Reversal modal state (replaces hard delete)
+  const [reversingMovement, setReversingMovement] = React.useState<{ id: number; reason: string; amount: number } | null>(null);
+  const [reversalReason, setReversalReason] = React.useState<string>('');
+
+  // Granular Caisse permissions derived from user role & permissions map
+  const caissePerms = user?.permissions?.caisse;
+  const canApprovisionner = isAdmin || Boolean(caissePerms?.canApprovisionner);
+  const canInitSolde = isAdmin || Boolean(caissePerms?.canInitSolde);
+  const canAutreEntree = isAdmin || Boolean(caissePerms?.canAutreEntree);
+  const canRemiseCentrale = isAdmin || Boolean(caissePerms?.canRemiseCentrale || caissePerms?.canAdd);
+  const canDepenseDivers = isAdmin || Boolean(caissePerms?.canDepenseDivers || caissePerms?.canAdd);
+  const canReverseCaisse = isAdmin || Boolean(caissePerms?.canReverse);
+  const canViewExpenseHistory = isAdmin || Boolean(caissePerms?.canViewExpenseHistory);
+  const canOpenEntreeModal = canApprovisionner || canInitSolde || canAutreEntree;
+  const canOpenSortieModal = canRemiseCentrale || canDepenseDivers;
   
   // Pagination states for payments table
   const [paymentsPage, setPaymentsPage] = React.useState(1);
@@ -135,7 +153,7 @@ export function DashboardContent() {
   const caisseBalance = balanceData?.currentBalance ?? 0;
 
   const { data: movements = [], isLoading: isMovementsLoading } = useCaisseMovements(siteId, 100, timelineDate);
-  const { data: approLimit } = useCaisseApproLimit(siteId);
+  const { data: dailyExpenses } = useCaisseExpenses(siteId, timelineDate, canViewExpenseHistory);
 
   // Payments filtering based on timeline date and user permissions
   const { data: payments = [], isLoading: isPaymentsLoading } = useDashboardPayments(
@@ -154,9 +172,9 @@ export function DashboardContent() {
 
   // Mutations
   const addMovementMutation = useAddCaisseMovement();
-  const deleteMovementMutation = useDeleteCaisseMovement();
+  const reverseMovementMutation = useReverseCaisseMovement();
 
-  // Reset default reason when modal opens
+  // Reset default reason and generate fresh idempotency key when modal opens
   React.useEffect(() => {
     if (movementModalType === 'ENTREE') {
       setMovementReason('APPROVISIONNEMENT');
@@ -167,6 +185,14 @@ export function DashboardContent() {
     setMovementAmount('');
     setMovementReference('');
     setMovementNotes('');
+    if (movementModalType !== null) {
+      const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `caisse-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      setMovementIdempotencyKey(key);
+    } else {
+      setMovementIdempotencyKey('');
+    }
   }, [movementModalType]);
 
   // ── CALCULATIONS & DATA TRANSFORMS ──
@@ -286,17 +312,21 @@ export function DashboardContent() {
 
     const amount = Number(movementAmount);
     if (isNaN(amount) || amount <= 0) {
+      toast.error('Le montant doit être strictement supérieur à zéro.');
       return;
     }
 
-    // Safety checks matching Angular component validation
     if (movementModalType === 'SORTIE' && amount > caisseBalance) {
-      alert('Solde insuffisant dans la caisse');
+      toast.error('Solde insuffisant dans la caisse');
       return;
     }
 
-    if (movementModalType === 'ENTREE' && approLimit && amount > approLimit.remaining) {
-      alert(`Plafond espèces dépassé. Max disponible : ${approLimit.remaining.toFixed(3)} TND`);
+    if ((movementReason === 'AUTRE' || movementReason === 'DEPENSE_DIVERS') && !movementNotes.trim()) {
+      toast.error(
+        movementReason === 'DEPENSE_DIVERS'
+          ? 'Un libellé / motif de dépense est obligatoire.'
+          : 'Une justification est obligatoire pour une entrée exceptionnelle.'
+      );
       return;
     }
 
@@ -306,18 +336,29 @@ export function DashboardContent() {
       amount,
       reason: movementReason,
       reference: movementReference || undefined,
-      notes: movementNotes || undefined,
-      createdByUserId: user?.id
+      notes: movementNotes.trim() || undefined,
+      createdByUserId: user?.id,
+      idempotencyKey: movementIdempotencyKey || undefined
     });
 
     setMovementModalType(null);
   };
 
-  const handleDeleteMovement = (id: number, reason: string) => {
-    if (!confirm(`Supprimer définitivement "${formatReason(reason)}" ?\nCette action est irréversible.`)) {
+  const handleConfirmReversal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reversingMovement || !siteId) return;
+    if (!reversalReason.trim()) {
+      toast.error("Un motif d'annulation est obligatoire.");
       return;
     }
-    deleteMovementMutation.mutate({ id, salesSiteId: siteId! });
+
+    await reverseMovementMutation.mutateAsync({
+      id: reversingMovement.id,
+      reason: reversalReason.trim(),
+      salesSiteId: siteId,
+    });
+    setReversingMovement(null);
+    setReversalReason('');
   };
 
   // Colors mapping for Recharts Doughnut/Pie Charts
@@ -603,18 +644,22 @@ export function DashboardContent() {
 
               {/* Cash operations triggers */}
               <div className="flex items-center gap-3">
-                <Button 
-                  onClick={() => setMovementModalType('ENTREE')} 
-                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 px-5 gap-2"
-                >
-                  <ArrowDownLeft className="w-4 h-4" /> Approvisionner
-                </Button>
-                <Button 
-                  onClick={() => setMovementModalType('SORTIE')} 
-                  className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold h-11 px-5 gap-2"
-                >
-                  <ArrowUpRight className="w-4 h-4" /> Remise caisse
-                </Button>
+                {canOpenEntreeModal && (
+                  <Button
+                    onClick={() => setMovementModalType('ENTREE')}
+                    className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 px-5 gap-2"
+                  >
+                    <ArrowDownLeft className="w-4 h-4" /> Approvisionner
+                  </Button>
+                )}
+                {canOpenSortieModal && (
+                  <Button
+                    onClick={() => setMovementModalType('SORTIE')}
+                    className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold h-11 px-5 gap-2"
+                  >
+                    <ArrowUpRight className="w-4 h-4" /> Remise caisse
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -759,6 +804,11 @@ export function DashboardContent() {
                             <span className="text-[0.65rem] text-sand-300 font-bold mt-0.5">
                               {format(new Date(m.movementDate), 'HH:mm')}
                             </span>
+                            {m.status === 'REVERSED' && (
+                              <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[0.6rem] font-bold text-amber-700 bg-amber-50 border border-amber-200">
+                                Annulé
+                              </span>
+                            )}
                             {(m.reason === 'REMISE_CENTRALE' || (m.reason && m.reason.toUpperCase().includes('REMISE'))) && (
                               <button
                                 type="button"
@@ -768,7 +818,8 @@ export function DashboardContent() {
                                   amount: m.amount,
                                   depositDate: m.movementDate,
                                   notes: m.notes || 'Remise de caisse vers caisse principale',
-                                  depositType: 'ESPECE'
+                                  depositType: 'ESPECE',
+                                  createdByUserName: m.createdByUserName
                                 })}
                                 className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.65rem] font-bold text-corp-blue-700 bg-corp-blue-50 hover:bg-corp-blue-100 border border-corp-blue-100 transition-colors shadow-xs"
                                 title="Imprimer le reçu de Remise Centrale"
@@ -779,12 +830,16 @@ export function DashboardContent() {
                             )}
                           </div>
 
-                          {/* Action to delete manual entries */}
-                          {m.paymentId === null && (
+                          {/* Auditable reversal action for authorized users on active manual entries */}
+                          {canReverseCaisse && m.paymentId === null && m.status !== 'REVERSED' && !m.reversalOfMovementId && (
                             <Button
                               variant="ghost"
                               size="icon"
-                              onClick={() => handleDeleteMovement(m.id, m.reason)}
+                              title="Annuler ce mouvement (contre-écriture auditable)"
+                              onClick={() => {
+                                setReversingMovement({ id: m.id, reason: m.reason, amount: Number(m.amount) });
+                                setReversalReason('');
+                              }}
                               className="w-6 h-6 rounded-full absolute -top-1 -right-1 opacity-0 group-hover:opacity-100 bg-white border border-rose-100 hover:bg-rose-50 text-rose-600 shadow-sm transition-all"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -795,6 +850,52 @@ export function DashboardContent() {
                       );
                     })}
 
+                  </div>
+                </div>
+              )}
+
+              {/* ── DAILY EXPENSES SUMMARY & HISTORY (DEPENSE_DIVERS) ── */}
+              {canViewExpenseHistory && dailyExpenses && dailyExpenses.totalCount > 0 && (
+                <div className="mt-6 pt-6 border-t border-corp-blue-50 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-sand-400 uppercase tracking-wider">
+                      Dépenses diverses du jour ({dailyExpenses.totalCount})
+                    </span>
+                    <span className="text-xs font-black text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-2.5 py-1 tabular-nums">
+                      Total actif : {Number(dailyExpenses.periodActiveTotal ?? 0).toFixed(3)} TND
+                    </span>
+                  </div>
+                  <div className="divide-y divide-corp-blue-50/60 rounded-xl border border-corp-blue-50 bg-white/80">
+                    {dailyExpenses.items.map((exp: any) => (
+                      <div key={exp.id} className="px-4 py-2.5 flex items-center justify-between gap-4 text-xs">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className={cn(
+                              "font-bold truncate",
+                              exp.status === 'REVERSED' ? "line-through text-sand-400" : "text-corp-blue-900"
+                            )}>
+                              {exp.description}
+                            </span>
+                            {exp.status === 'REVERSED' && (
+                              <span className="px-1.5 py-0.5 rounded text-[0.6rem] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                Annulé
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[0.65rem] text-sand-400 mt-0.5">
+                            {format(new Date(exp.movementDate), 'HH:mm')}
+                            {exp.createdByUserName ? ` · ${exp.createdByUserName}` : ''}
+                            {exp.reference ? ` · ${exp.reference}` : ''}
+                          </p>
+                        </div>
+                        <span className={cn(
+                          "font-mono font-black shrink-0 tabular-nums",
+                          exp.status === 'REVERSED' ? "line-through text-sand-300" : "text-rose-600"
+                        )}>
+                          −{Number(exp.amount).toFixed(3)} TND
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -1128,12 +1229,6 @@ export function DashboardContent() {
               <p className="text-[0.65rem] font-bold text-sand-400 uppercase tracking-wider">Solde Actuel</p>
               <h4 className="text-lg font-black text-corp-blue-950 mt-0.5 tabular-nums">{caisseBalance.toFixed(3)} TND</h4>
             </div>
-            {movementModalType === 'ENTREE' && approLimit && (
-              <div className="text-right">
-                <p className="text-[0.65rem] font-bold text-sand-400 uppercase tracking-wider">Plafond rest.</p>
-                <h4 className="text-sm font-bold text-emerald-700 mt-0.5 tabular-nums">{approLimit.remaining.toFixed(3)} TND</h4>
-              </div>
-            )}
           </div>
 
           <form onSubmit={handleSubmitMovement} className="space-y-4">
@@ -1150,11 +1245,6 @@ export function DashboardContent() {
                 onChange={(e) => setMovementAmount(e.target.value)}
                 className="h-11 rounded-xl border-corp-blue-100 focus:ring-corp-blue-600"
               />
-              {movementModalType === 'ENTREE' && approLimit && (
-                <p className="text-[0.7rem] text-sand-400 font-bold tabular-nums">
-                  Limite quotidienne max: {approLimit.remaining.toFixed(3)} TND
-                </p>
-              )}
             </div>
 
             <div className="space-y-2">
@@ -1168,14 +1258,14 @@ export function DashboardContent() {
                 <SelectContent className="rounded-xl border-corp-blue-100">
                   {movementModalType === 'ENTREE' ? (
                     <>
-                      <SelectItem value="SOLDE_INITIAL">Solde Initial</SelectItem>
-                      <SelectItem value="APPROVISIONNEMENT">Approvisionnement</SelectItem>
-                      <SelectItem value="AUTRE">Autre Entrée</SelectItem>
+                      {canInitSolde && <SelectItem value="SOLDE_INITIAL">Solde Initial</SelectItem>}
+                      {canApprovisionner && <SelectItem value="APPROVISIONNEMENT">Approvisionnement (Caisse Principale)</SelectItem>}
+                      {canAutreEntree && <SelectItem value="AUTRE">Autre Entrée</SelectItem>}
                     </>
                   ) : (
                     <>
-                      <SelectItem value="REMISE_CENTRALE">Remise à la Caisse Principale</SelectItem>
-                      <SelectItem value="DEPENSE_DIVERS">Dépense Divers</SelectItem>
+                      {canRemiseCentrale && <SelectItem value="REMISE_CENTRALE">Remise à la Caisse Principale</SelectItem>}
+                      {canDepenseDivers && <SelectItem value="DEPENSE_DIVERS">Dépense Divers</SelectItem>}
                     </>
                   )}
                 </SelectContent>
@@ -1213,11 +1303,24 @@ export function DashboardContent() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="notes" className="text-xs font-bold text-corp-blue-900 uppercase tracking-wider">Notes</Label>
+              <Label htmlFor="notes" className="text-xs font-bold text-corp-blue-900 uppercase tracking-wider">
+                {movementReason === 'DEPENSE_DIVERS'
+                  ? 'Libellé / Motif de la dépense *'
+                  : movementReason === 'AUTRE'
+                    ? 'Justification *'
+                    : 'Notes'}
+              </Label>
               <Input
                 id="notes"
                 type="text"
-                placeholder="Notes supplémentaires..."
+                required={movementReason === 'DEPENSE_DIVERS' || movementReason === 'AUTRE'}
+                placeholder={
+                  movementReason === 'DEPENSE_DIVERS'
+                    ? 'Ex: Achat fournitures bureau...'
+                    : movementReason === 'AUTRE'
+                      ? 'Justification obligatoire...'
+                      : 'Notes supplémentaires...'
+                }
                 value={movementNotes}
                 onChange={(e) => setMovementNotes(e.target.value)}
                 className="h-11 rounded-xl border-corp-blue-100 focus:ring-corp-blue-600"
@@ -1235,7 +1338,12 @@ export function DashboardContent() {
               </Button>
               <Button 
                 type="submit" 
-                disabled={addMovementMutation.isPending || !movementAmount || Number(movementAmount) <= 0}
+                disabled={
+                  addMovementMutation.isPending ||
+                  !movementAmount ||
+                  Number(movementAmount) <= 0 ||
+                  ((movementReason === 'DEPENSE_DIVERS' || movementReason === 'AUTRE') && !movementNotes.trim())
+                }
                 className={cn(
                   "rounded-xl h-11 text-white font-bold gap-2",
                   movementModalType === 'ENTREE' ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"
@@ -1269,9 +1377,74 @@ export function DashboardContent() {
         onClose={() => setPrintedRemise(null)}
         docType="caisse-remise"
         deposit={printedRemise}
-        userName={(user as any)?.login || (user as any)?.username || user?.email || 'Utilisateur'}
+        userName={resolveOperatorDisplayName(user, printedRemise?.createdByUserName)}
         caisseName={siteName || 'Caisse Site'}
       />
+
+      {/* ── AUDITABLE REVERSAL DIALOG (Wave 3 — replaces hard delete) ── */}
+      <Dialog
+        open={reversingMovement !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReversingMovement(null);
+            setReversalReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl bg-white border border-rose-100 shadow-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-corp-blue-900">
+              Annuler le mouvement de caisse
+            </DialogTitle>
+            <DialogDescription className="text-sand-400 font-medium">
+              Cette opération conserve l&apos;historique et génère une contre-écriture comptable auditable.
+            </DialogDescription>
+          </DialogHeader>
+          {reversingMovement && (
+            <form onSubmit={handleConfirmReversal} className="space-y-4">
+              <div className="p-3 rounded-xl bg-rose-50/50 border border-rose-100 text-xs">
+                <p className="font-bold text-corp-blue-900">{formatReason(reversingMovement.reason)}</p>
+                <p className="font-mono font-black text-rose-700 mt-1">{reversingMovement.amount.toFixed(3)} TND</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="reversal-reason" className="text-xs font-bold text-corp-blue-900 uppercase tracking-wider">
+                  Motif d&apos;annulation *
+                </Label>
+                <Input
+                  id="reversal-reason"
+                  type="text"
+                  required
+                  placeholder="Ex: Erreur de saisie du montant..."
+                  value={reversalReason}
+                  onChange={(e) => setReversalReason(e.target.value)}
+                  className="h-11 rounded-xl border-corp-blue-100 focus:ring-corp-blue-600"
+                />
+              </div>
+              <DialogFooter className="pt-3 flex justify-end gap-3 border-t border-corp-blue-50">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setReversingMovement(null);
+                    setReversalReason('');
+                  }}
+                  className="rounded-xl h-10 border-corp-blue-100 text-corp-blue-600"
+                >
+                  Fermer
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={reverseMovementMutation.isPending || !reversalReason.trim()}
+                  className="rounded-xl h-10 bg-rose-600 hover:bg-rose-700 text-white font-bold gap-2"
+                >
+                  {reverseMovementMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Confirmer l&apos;annulation
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -42,6 +42,17 @@ namespace ms.webapp.api.acya.core.Permissions
         }
     }
 
+    public class CaissePermissions : ModulePermissions
+    {
+        public bool CanApprovisionner { get; set; }
+        public bool CanRemiseCentrale { get; set; }
+        public bool CanDepenseDivers { get; set; }
+        public bool CanInitSolde { get; set; }
+        public bool CanAutreEntree { get; set; }
+        public bool CanReverse { get; set; }
+        public bool CanViewExpenseHistory { get; set; }
+    }
+
     public class AppPermissionsMap
     {
         public ModulePermissions Analytics { get; set; } = new ModulePermissions();
@@ -59,5 +70,6 @@ namespace ms.webapp.api.acya.core.Permissions
         public ModulePermissions Chantier { get; set; } = new ModulePermissions();
         public ModulePermissions Production { get; set; } = new ModulePermissions();
         public MobileAppPermissions MobileApp { get; set; } = new MobileAppPermissions();
+        public CaissePermissions Caisse { get; set; } = new CaissePermissions();
     }
 }

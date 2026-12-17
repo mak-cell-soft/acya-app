@@ -117,8 +117,24 @@ namespace ms.webapp.api.acya.Controllers.Integrations
                     {
                         var siteId = num_traitement > 0 ? (int?)num_traitement : null;
                         var movements = await _dataProvider.GetCaisseMovementsAsync(siteId, exercice, mois);
-                        var operations = _dataMapper.MapCaisseMovements(movements);
-                        return Ok(QwertyImportResponseDto.Success(operations));
+                        var accountMappings = await _dataProvider.GetCaisseAccountMappingsAsync();
+                        var reversalOriginIds = movements
+                            .Where(m => m.ReversalOfMovementId.HasValue)
+                            .Select(m => m.ReversalOfMovementId!.Value)
+                            .Distinct()
+                            .ToList();
+                        var originalMovements = await _dataProvider.GetCaisseMovementsByIdsAsync(reversalOriginIds);
+
+                        try
+                        {
+                            var operations = _dataMapper.MapCaisseMovements(movements, accountMappings, originalMovements);
+                            return Ok(QwertyImportResponseDto.Success(operations));
+                        }
+                        catch (InvalidOperationException cfgEx)
+                        {
+                            _logger.LogWarning(cfgEx, "Qwerty caisse export blocked due to missing accounting configuration.");
+                            return BadRequest(QwertyImportResponseDto.Fail(cfgEx.Message));
+                        }
                     }
 
                     case "rs":

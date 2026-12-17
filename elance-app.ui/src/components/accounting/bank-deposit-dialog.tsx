@@ -25,6 +25,7 @@ import {
 import { useBanks } from '@/hooks/use-banks';
 import { useAllCaisseBalances, useCaissePrincipaleBalance, useCreateBankDeposit } from '@/hooks/use-treasury';
 import { useAuthStore } from '@/store/use-auth-store';
+import { resolveOperatorDisplayName } from '@/lib/user-display';
 import { toast } from 'sonner';
 import { Loader2, Landmark, Wallet, Receipt, RefreshCw, Printer } from 'lucide-react';
 import { PrintVariantDialog } from '@/components/print/print-trigger-button';
@@ -397,7 +398,7 @@ export function BankDepositDialog({
         docType="caisse-remise"
         deposit={printedDeposit}
         bank={selectedBankObj}
-        userName={(user as any)?.login || (user as any)?.username || user?.email || 'Utilisateur'}
+        userName={resolveOperatorDisplayName(user)}
         caisseName={isCentral ? 'Caisse Principale' : 'Caisse Site'}
       />
     </Dialog>

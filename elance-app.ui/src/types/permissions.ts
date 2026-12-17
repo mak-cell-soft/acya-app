@@ -13,6 +13,16 @@ export interface MobileAppPermissions extends ModulePermissions {
   canRelease?: boolean;
 }
 
+export interface CaissePermissions extends ModulePermissions {
+  canApprovisionner?: boolean;
+  canRemiseCentrale?: boolean;
+  canDepenseDivers?: boolean;
+  canInitSolde?: boolean;
+  canAutreEntree?: boolean;
+  canReverse?: boolean;
+  canViewExpenseHistory?: boolean;
+}
+
 export interface AppPermissionsMap {
   analytics: ModulePermissions;
   articles: ModulePermissions;
@@ -23,6 +33,7 @@ export interface AppPermissionsMap {
   stock: ModulePermissions;
   inventory: ModulePermissions;
   accounting: ModulePermissions;
+  caisse: CaissePermissions;
   hr: ModulePermissions;
   vehicles: ModulePermissions;
   configuration: ModulePermissions;
@@ -57,6 +68,7 @@ export const PERMISSION_MODULES: readonly PermissionModuleDefinition[] = [
   { key: 'stock',         label: 'Stock & Mouvements', icon: 'Warehouse' },
   { key: 'inventory',     label: 'Inventaire',        icon: 'ClipboardList' },
   { key: 'accounting',    label: 'Comptabilité',      icon: 'Calculator' },
+  { key: 'caisse',        label: 'Caisse & Trésorerie', icon: 'Wallet' },
   { key: 'vehicles',      label: 'Véhicules',         icon: 'Car' },
   { key: 'hr',            label: 'RH & Équipe',       icon: 'Briefcase' },
   { key: 'configuration', label: 'Configuration',     icon: 'Settings' },

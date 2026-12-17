@@ -27,6 +27,18 @@ namespace ms.webapp.api.acya.core.Integrations.Qwerty.Interfaces
         Task<List<CaisseMovement>> GetCaisseMovementsAsync(int? siteId, int year, int month);
 
         /// <summary>
+        /// Retrieves tenant-configured Qwerty accounting counterpart accounts for manual cash movements
+        /// from tbl_app_variable (Nature = "QwertyCaisseAccount", Name = Reason, ValueText = AccountCode).
+        /// </summary>
+        Task<Dictionary<string, string>> GetCaisseAccountMappingsAsync();
+
+        /// <summary>
+        /// Retrieves original cash movements by ID so reversal counter-entries exported in a later month
+        /// can resolve and preserve the exact accounting counterpart of the reversed original movement.
+        /// </summary>
+        Task<Dictionary<int, CaisseMovement>> GetCaisseMovementsByIdsAsync(IEnumerable<int> ids);
+
+        /// <summary>
         /// Retrieves withholding taxes (RS) for the given fiscal period.
         /// </summary>
         Task<List<HoldingTax>> GetHoldingTaxesAsync(int year, int month);

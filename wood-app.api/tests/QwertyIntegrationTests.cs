@@ -171,30 +171,118 @@ namespace ms.webapp.api.acya.tests
         }
 
         [Fact]
-        public void MapCaisseMovements_ShouldFormatEntreeAndSortieCorrectly()
+        public void MapCaisseMovements_ShouldFormatEntreeAndSortieCorrectly_UsingConfiguredMappings()
         {
             // Arrange
+            var mappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["DEPENSE_DIVERS"] = "628000",
+                ["REMISE_CENTRALE"] = "580000",
+                ["APPROVISIONNEMENT"] = "580000",
+                ["SOLDE_INITIAL"] = "890000",
+                ["AUTRE"] = "471000"
+            };
+
             var cmSortie = new CaisseMovement
             {
                 Id = 10,
                 MovementDate = new DateTime(2026, 8, 20),
                 Type = "SORTIE",
-                Reason = "DEPENSE",
-                Notes = "Paiement espèces fournisseur ABC",
+                Reason = "DEPENSE_DIVERS",
+                Notes = "Achat fournitures bureau",
                 Amount = 250.000m
             };
 
             // Act
-            var results = _mapper.MapCaisseMovements(new[] { cmSortie });
+            var results = _mapper.MapCaisseMovements(new[] { cmSortie }, mappings);
 
             // Assert
             Assert.Single(results);
             var op = results[0];
 
             Assert.Equal("2026-08-20", op.DateOperation);
-            Assert.Equal("532000", op.ContrePartie);
+            Assert.Equal("628000", op.ContrePartie);
             Assert.Equal(0m, op.Montants["debit"]);
             Assert.Equal(250.000m, op.Montants["credit"]);
+        }
+
+        [Fact]
+        public void MapCaisseMovements_MissingConfiguration_ThrowsExplicitValidationError()
+        {
+            var cm = new CaisseMovement
+            {
+                Id = 11,
+                MovementDate = new DateTime(2026, 8, 20),
+                Type = "SORTIE",
+                Reason = "DEPENSE_DIVERS",
+                Notes = "Fournitures",
+                Amount = 40.000m
+            };
+
+            var ex = Assert.Throws<InvalidOperationException>(() => _mapper.MapCaisseMovements(new[] { cm }, new Dictionary<string, string>()));
+            Assert.Contains("QwertyCaisseAccount", ex.Message);
+            Assert.Contains("DEPENSE_DIVERS", ex.Message);
+        }
+
+        [Fact]
+        public void MapCaisseMovements_ReversalPreservesOriginalCounterpart_AndInvertsDebitCreditExactly()
+        {
+            var mappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["DEPENSE_DIVERS"] = "628000",
+                ["APPROVISIONNEMENT"] = "580000"
+            };
+
+            var originalExpense = new CaisseMovement
+            {
+                Id = 100,
+                MovementDate = new DateTime(2026, 8, 20),
+                Type = "SORTIE",
+                Reason = "DEPENSE_DIVERS",
+                Notes = "Transport",
+                Amount = 75.500m,
+                Status = "REVERSED"
+            };
+
+            var reversalExpense = new CaisseMovement
+            {
+                Id = 101,
+                MovementDate = new DateTime(2026, 8, 21),
+                Type = "ENTREE",
+                Reason = "ANNULATION",
+                ReversalOfMovementId = 100,
+                Notes = "Annulation #100: Erreur de saisie",
+                Amount = 75.500m,
+                Status = "ACTIVE"
+            };
+
+            var centralAppro = new CaisseMovement
+            {
+                Id = 102,
+                SalesSiteId = null,
+                MovementDate = new DateTime(2026, 8, 21),
+                Type = "SORTIE",
+                Reason = "APPROVISIONNEMENT_CENTRALE",
+                Amount = 300.000m
+            };
+
+            var ops = _mapper.MapCaisseMovements(new[] { originalExpense, reversalExpense, centralAppro }, mappings);
+            Assert.Equal(3, ops.Count);
+
+            // Original expense: Credit 75.500 against 628000
+            Assert.Equal("628000", ops[0].ContrePartie);
+            Assert.Equal(0m, ops[0].Montants["debit"]);
+            Assert.Equal(75.500m, ops[0].Montants["credit"]);
+
+            // Reversal entry: Exact same counterpart (628000), inverted Debit 75.500 / Credit 0
+            Assert.Equal("628000", ops[1].ContrePartie);
+            Assert.Equal(75.500m, ops[1].Montants["debit"]);
+            Assert.Equal(0m, ops[1].Montants["credit"]);
+
+            // Central transfer leg inherits APPROVISIONNEMENT transit account (580000)
+            Assert.Equal("580000", ops[2].ContrePartie);
+            Assert.Equal(0m, ops[2].Montants["debit"]);
+            Assert.Equal(300.000m, ops[2].Montants["credit"]);
         }
 
         [Fact]

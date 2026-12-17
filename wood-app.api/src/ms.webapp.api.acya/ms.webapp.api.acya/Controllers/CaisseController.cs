@@ -1,11 +1,16 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ms.webapp.api.acya.api.Controllers;
-using ms.webapp.api.acya.core.Entities;
 using ms.webapp.api.acya.core.Entities.DTOs;
+using ms.webapp.api.acya.core.Permissions;
 using ms.webapp.api.acya.infrastructure.Repositories;
+using ms.webapp.api.acya.Interfaces;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ms.webapp.api.acya.api.Controllers
@@ -14,18 +19,112 @@ namespace ms.webapp.api.acya.api.Controllers
     {
         private readonly CaisseMovementRepository _caisseRepository;
         private readonly SalesSitesRepository _siteRepository;
+        private readonly ICaisseService _caisseService;
 
         public CaisseController(
             CaisseMovementRepository caisseRepository,
-            SalesSitesRepository siteRepository)
+            SalesSitesRepository siteRepository,
+            ICaisseService caisseService)
         {
             _caisseRepository = caisseRepository;
             _siteRepository = siteRepository;
+            _caisseService = caisseService;
+        }
+
+        private CaisseActorContext BuildActorContext()
+        {
+            var user = HttpContext?.User;
+            if (user == null || user.Identity?.IsAuthenticated != true)
+            {
+                return new CaisseActorContext();
+            }
+
+            int? userId = null;
+            var idClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                          ?? user.FindFirst("nameid")?.Value;
+            if (int.TryParse(idClaim, out var parsedUserId))
+            {
+                userId = parsedUserId;
+            }
+
+            int? defaultSiteId = null;
+            var siteClaim = user.FindFirst("DefaultSiteId")?.Value;
+            if (int.TryParse(siteClaim, out var parsedSiteId))
+            {
+                defaultSiteId = parsedSiteId;
+            }
+
+            bool isAdmin = user.IsInRole("SuperAdmin") || user.IsInRole("Admin");
+            var caissePerms = new CaissePermissions();
+
+            if (isAdmin)
+            {
+                caissePerms = new CaissePermissions
+                {
+                    CanRead = true,
+                    CanAdd = true,
+                    CanUpdate = true,
+                    CanDelete = true,
+                    CanApprovisionner = true,
+                    CanRemiseCentrale = true,
+                    CanDepenseDivers = true,
+                    CanInitSolde = true,
+                    CanAutreEntree = true,
+                    CanReverse = true,
+                    CanViewExpenseHistory = true
+                };
+            }
+            else
+            {
+                var permissionsClaim = user.FindFirst("Permissions")?.Value;
+                if (!string.IsNullOrWhiteSpace(permissionsClaim))
+                {
+                    try
+                    {
+                        var map = JsonSerializer.Deserialize<AppPermissionsMap>(
+                            permissionsClaim,
+                            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                        if (map?.Caisse != null)
+                        {
+                            caissePerms = map.Caisse;
+                        }
+                    }
+                    catch
+                    {
+                        // Fail-closed on malformed Permissions claim
+                    }
+                }
+                else
+                {
+                    // Legacy fallback without explicit Permissions claim: Read-only on own site
+                    caissePerms.CanRead = true;
+                }
+            }
+
+            return new CaisseActorContext
+            {
+                UserId = userId,
+                IsAdmin = isAdmin,
+                DefaultSiteId = defaultSiteId,
+                Permissions = caissePerms
+            };
         }
 
         [HttpGet("site/{siteId}")]
+        [Authorize(Policy = "Caisse.CanRead")]
         public async Task<ActionResult<CaisseBalanceDto>> GetBalance(int siteId)
         {
+            var actor = BuildActorContext();
+            if (!actor.CanAccessSite(siteId))
+            {
+                return StatusCode(403, new
+                {
+                    code = "FORBIDDEN_SITE_ACCESS",
+                    message = "Vous n'êtes pas autorisé à consulter la caisse de ce point de vente."
+                });
+            }
+
             var site = await _siteRepository.Get(siteId);
             if (site == null) return NotFound();
 
@@ -47,6 +146,16 @@ namespace ms.webapp.api.acya.api.Controllers
         [HttpGet("all")]
         public async Task<ActionResult<IEnumerable<CaisseBalanceDto>>> GetAllBalances()
         {
+            var actor = BuildActorContext();
+            if (!actor.IsAdmin && !actor.Permissions.CanApprovisionner)
+            {
+                return StatusCode(403, new
+                {
+                    code = "FORBIDDEN_MULTI_SITE_ACCESS",
+                    message = "Accès réservé aux administrateurs ou utilisateurs autorisés en trésorerie."
+                });
+            }
+
             var sites = await _siteRepository.GetAll();
             var results = new List<CaisseBalanceDto>();
 
@@ -69,62 +178,89 @@ namespace ms.webapp.api.acya.api.Controllers
         [HttpGet("principale/balance")]
         public async Task<ActionResult<decimal>> GetCaissePrincipaleBalance()
         {
+            var actor = BuildActorContext();
+            if (!actor.IsAdmin && !actor.Permissions.CanApprovisionner)
+            {
+                return StatusCode(403, new
+                {
+                    code = "FORBIDDEN_CENTRAL_ACCESS",
+                    message = "Accès au solde de la Caisse Principale réservé aux utilisateurs autorisés."
+                });
+            }
+
             var balance = await _caisseRepository.GetCaissePrincipaleBalanceAsync();
             return Ok(balance);
         }
 
         [HttpPost("movement")]
-        public async Task<ActionResult<CaisseMovementDto>> AddMovement([FromBody] CreateCaisseMovementDto dto)
+        public async Task<ActionResult<CaisseMovementDto>> AddMovement(
+            [FromBody] CreateCaisseMovementDto dto,
+            CancellationToken ct = default)
         {
-            // ── Règle métier : l'approvisionnement manuel ne peut pas dépasser
-            //    le total des espèces/cash reçues sur ce site aujourd'hui (cumulé sur la journée) ──
-            if (dto.Type == "ENTREE")
+            if (dto != null && string.IsNullOrWhiteSpace(dto.IdempotencyKey)
+                && Request?.Headers != null
+                && Request.Headers.TryGetValue("Idempotency-Key", out var headerKey)
+                && !string.IsNullOrWhiteSpace(headerKey))
             {
-                var especeTotal  = await _caisseRepository.GetTodayEspeceTotalBySiteAsync(dto.SalesSiteId);
-                var alreadyIn    = await _caisseRepository.GetTodayManualEntreeTotalBySiteAsync(dto.SalesSiteId);
-                var remaining    = especeTotal - alreadyIn;
-
-                if (dto.Amount > remaining)
-                    return BadRequest(new
-                    {
-                        code    = "APPRO_LIMIT_EXCEEDED",
-                        message = $"Montant refusé. Plafond disponible : {remaining:F3} TND " +
-                                  $"(Espèces du jour : {especeTotal:F3} TND, déjà approvisionnés : {alreadyIn:F3} TND)"
-                    });
+                dto.IdempotencyKey = headerKey.ToString().Trim();
             }
 
-            var movement = new CaisseMovement
+            var actor = BuildActorContext();
+            var result = await _caisseService.AddMovementAsync(dto!, actor, ct);
+            if (!result.IsSuccess)
             {
-                SalesSiteId      = dto.SalesSiteId,
-                MovementDate     = DateTime.Now,
-                Type             = dto.Type,
-                Reason           = dto.Reason,
-                Amount           = dto.Amount,
-                Reference        = dto.Reference,
-                Notes            = dto.Notes,
-                CreatedByUserId  = dto.CreatedByUserId
-            };
+                return StatusCode(result.StatusCode, new
+                {
+                    code = result.ErrorCode,
+                    message = result.ErrorMessage
+                });
+            }
 
-            var added = await _caisseRepository.Add(movement);
-            return Ok(new CaisseMovementDto
-            {
-                Id            = added.Id,
-                SalesSiteId   = added.SalesSiteId,
-                MovementDate  = added.MovementDate,
-                Type          = added.Type,
-                Reason        = added.Reason,
-                Amount        = added.Amount,
-                CreatedAt     = added.CreatedAt
-            });
+            return Ok(result.Data);
         }
 
         /// <summary>
-        /// Retourne le plafond restant pour l'approvisionnement manuel du jour.
-        /// Frontend : afficher ce montant max dans le modal Approvisionnement.
+        /// Annulation comptable auditable d'un mouvement manuel (remplace définitivement la suppression physique).
+        /// Pour un transfert bi-registre (APPROVISIONNEMENT), annule atomiquement les deux jambes liées par TransferGroupId.
+        /// </summary>
+        [HttpPost("movement/{id}/reverse")]
+        [Authorize(Policy = "Caisse.CanReverse")]
+        public async Task<ActionResult<IReadOnlyList<CaisseMovementDto>>> ReverseMovement(
+            int id,
+            [FromBody] ReverseCaisseMovementDto dto,
+            CancellationToken ct = default)
+        {
+            var actor = BuildActorContext();
+            var result = await _caisseService.ReverseMovementAsync(id, dto, actor, ct);
+            if (!result.IsSuccess)
+            {
+                return StatusCode(result.StatusCode, new
+                {
+                    code = result.ErrorCode,
+                    message = result.ErrorMessage
+                });
+            }
+
+            return Ok(result.Data);
+        }
+
+        /// <summary>
+        /// Retourne le plafond restant (conservé pour compatibilité ascendante lecture seule).
         /// </summary>
         [HttpGet("appro-limit/{siteId}")]
+        [Authorize(Policy = "Caisse.CanRead")]
         public async Task<ActionResult<object>> GetApproLimit(int siteId)
         {
+            var actor = BuildActorContext();
+            if (!actor.CanAccessSite(siteId))
+            {
+                return StatusCode(403, new
+                {
+                    code = "FORBIDDEN_SITE_ACCESS",
+                    message = "Vous n'êtes pas autorisé à consulter ce point de vente."
+                });
+            }
+
             var especeTotal = await _caisseRepository.GetTodayEspeceTotalBySiteAsync(siteId);
             var alreadyIn   = await _caisseRepository.GetTodayManualEntreeTotalBySiteAsync(siteId);
             var remaining   = Math.Max(0, especeTotal - alreadyIn);
@@ -138,6 +274,7 @@ namespace ms.webapp.api.acya.api.Controllers
         }
 
         [HttpGet("next-reference")]
+        [Authorize(Policy = "Caisse.CanRead")]
         public async Task<ActionResult<object>> GetNextReference()
         {
             var lastRef = await _caisseRepository.GetLastReferenceAsync();
@@ -146,55 +283,127 @@ namespace ms.webapp.api.acya.api.Controllers
         }
 
         [HttpGet("movements/{siteId}")]
+        [Authorize(Policy = "Caisse.CanRead")]
         public async Task<ActionResult<IEnumerable<CaisseMovementDto>>> GetMovements(
             int siteId,
             [FromQuery] int count = 100,
-            [FromQuery] DateTime? date = null)
+            [FromQuery] DateTime? date = null,
+            [FromQuery] int page = 1,
+            CancellationToken ct = default)
         {
-            // Filtrer par date : le jour demandé, ou aujourd'hui par défaut
-            var targetDate = (date ?? DateTime.Today).Date;
-            var nextDay    = targetDate.AddDays(1);
+            var actor = BuildActorContext();
+            if (!actor.CanAccessSite(siteId))
+            {
+                return StatusCode(403, new
+                {
+                    code = "FORBIDDEN_SITE_ACCESS",
+                    message = "Vous n'êtes pas autorisé à consulter les mouvements de ce point de vente."
+                });
+            }
 
-            var movements = await _caisseRepository.GetRecentMovementsAsync(siteId, count);
-            var filtered  = movements
-                .Where(m => m.MovementDate.Date == targetDate)
-                .ToList();
+            var targetDate = (date ?? DateTime.Today).Date;
+            var filtered = await _caisseRepository.GetMovementsBySiteAndDateAsync(siteId, targetDate, count, page, ct);
+            var userNames = await _caisseRepository.ResolveUserFullNamesAsync(
+                filtered.Where(m => m.CreatedByUserId.HasValue).Select(m => m.CreatedByUserId!.Value),
+                ct);
 
             return Ok(filtered.Select(m => new CaisseMovementDto
             {
-                Id           = m.Id,
-                SalesSiteId  = m.SalesSiteId,
-                MovementDate = m.MovementDate,
-                Type         = m.Type,
-                Reason       = m.Reason,
-                Amount       = m.Amount,
-                Reference    = m.Reference,
-                Notes        = m.Notes,
-                PaymentId    = m.PaymentId
+                Id                   = m.Id,
+                SalesSiteId          = m.SalesSiteId,
+                TransferGroupId      = m.TransferGroupId,
+                MovementDate         = m.MovementDate,
+                Type                 = m.Type,
+                Reason               = m.Reason,
+                Amount               = m.Amount,
+                Reference            = m.Reference,
+                Notes                = m.Notes,
+                PaymentId            = m.PaymentId,
+                Status               = m.Status,
+                ReversalOfMovementId = m.ReversalOfMovementId,
+                ReversedAt           = m.ReversedAt,
+                ReversedByUserId     = m.ReversedByUserId,
+                ReversalReason       = m.ReversalReason,
+                CreatedByUserId      = m.CreatedByUserId,
+                CreatedByUserName    = m.CreatedByUserId.HasValue && userNames.TryGetValue(m.CreatedByUserId.Value, out var fullName)
+                    ? fullName
+                    : null
             }));
         }
 
         /// <summary>
-        /// Suppression définitive (hard delete) d'un mouvement MANUEL (Appro/Remise).
-        /// Interdit si le mouvement est lié à un encaissement automatique (PaymentId != null).
+        /// Wave 4: Historique auditable des dépenses diverses (DEPENSE_DIVERS) avec totaux journaliers,
+        /// filtrage SQL par plage de dates et pagination. Exclut les mouvements annulés des totaux actifs
+        /// tout en conservant leur visibilité dans l'historique.
         /// </summary>
-        [HttpDelete("movement/{id}")]
-        public async Task<IActionResult> DeleteMovement(int id)
+        [HttpGet("expenses/{siteId}")]
+        [Authorize(Policy = "Caisse.CanViewExpenseHistory")]
+        public async Task<ActionResult<CaisseExpenseHistoryResponseDto>> GetExpenses(
+            int siteId,
+            [FromQuery] DateTime? date = null,
+            [FromQuery] DateTime? fromDate = null,
+            [FromQuery] DateTime? toDate = null,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 50,
+            CancellationToken ct = default)
         {
-            var movement = await _caisseRepository.GetByIdAsync(id);
-            if (movement == null)
-                return NotFound(new { message = "Mouvement introuvable." });
+            var actor = BuildActorContext();
+            if (!actor.IsAdmin && !actor.Permissions.CanViewExpenseHistory)
+            {
+                return StatusCode(403, new
+                {
+                    code = "FORBIDDEN_EXPENSE_HISTORY",
+                    message = "Vous n'avez pas la permission de consulter l'historique des dépenses de caisse."
+                });
+            }
 
-            // Sécurité : refuser la suppression des encaissements liés à une vente
-            if (movement.PaymentId != null)
+            if (!actor.CanAccessSite(siteId))
+            {
+                return StatusCode(403, new
+                {
+                    code = "FORBIDDEN_SITE_ACCESS",
+                    message = "Vous n'êtes pas autorisé à consulter les dépenses de ce point de vente."
+                });
+            }
+
+            DateTime effectiveFrom;
+            DateTime effectiveTo;
+            if (date.HasValue)
+            {
+                effectiveFrom = date.Value.Date;
+                effectiveTo = date.Value.Date;
+            }
+            else
+            {
+                effectiveFrom = (fromDate ?? toDate ?? DateTime.Today).Date;
+                effectiveTo = (toDate ?? fromDate ?? DateTime.Today).Date;
+            }
+
+            if (effectiveFrom > effectiveTo)
+            {
                 return BadRequest(new
                 {
-                    code    = "DELETE_FORBIDDEN",
-                    message = "Impossible de supprimer un encaissement lié à une vente."
+                    code = "INVALID_DATE_RANGE",
+                    message = "La date de début doit être antérieure ou égale à la date de fin."
                 });
+            }
 
-            await _caisseRepository.HardDeleteAsync(id);
-            return NoContent();
+            var history = await _caisseRepository.GetExpenseHistoryAsync(siteId, effectiveFrom, effectiveTo, page, pageSize, ct);
+            return Ok(history);
+        }
+
+        /// <summary>
+        /// Suppression physique définitivement désactivée (Wave 3) :
+        /// les mouvements financiers sont immuables et doivent être annulés via POST /api/Caisse/movement/{id}/reverse.
+        /// </summary>
+        [HttpDelete("movement/{id}")]
+        public IActionResult DeleteMovement(int id)
+        {
+            return StatusCode(405, new
+            {
+                code = "HARD_DELETE_FORBIDDEN",
+                message = "La suppression physique des mouvements de caisse est interdite. Utilisez POST /api/Caisse/movement/{id}/reverse avec un motif d'annulation."
+            });
         }
     }
 }
