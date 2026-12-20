@@ -38,9 +38,12 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json({
       success: true,
+      userId: data.userId,
       token: data.token,
       username: data.username,
+      fullName: data.fullName,
       role: data.role,
+      permissions: data.permissions ?? [],
     });
 
     // Set httpOnly cookie for maximum security against XSS

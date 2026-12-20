@@ -22,11 +22,21 @@ namespace ms.admin.api.acya.infrastructure.Configurations
                 .IsRequired()
                 .HasMaxLength(255);
 
+            builder.Property(x => x.FullName)
+                .HasMaxLength(150);
+
             builder.Property(x => x.Email)
                 .HasMaxLength(255);
 
+            builder.Property(x => x.Role)
+                .IsRequired()
+                .HasMaxLength(50)
+                .HasDefaultValue("SUPER_ADMIN");
+
             builder.Property(x => x.CreatedAt)
                 .HasDefaultValueSql("NOW()");
+
+            builder.Property(x => x.UpdatedAt);
         }
     }
 }

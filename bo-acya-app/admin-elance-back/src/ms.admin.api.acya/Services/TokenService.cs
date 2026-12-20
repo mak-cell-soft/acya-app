@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
+using ms.admin.api.acya.common.Auth;
 using ms.admin.api.acya.core.Entities;
 using System;
 using System.Collections.Generic;
@@ -22,12 +23,26 @@ namespace ms.admin.api.acya.Services
 
         public string CreateToken(SuperAdminUser user)
         {
+            var role = string.IsNullOrWhiteSpace(user.Role)
+                ? AdminRoles.SuperAdmin
+                : AdminRoles.Normalize(user.Role);
+
             var claims = new List<Claim>
             {
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
                 new Claim(JwtRegisteredClaimNames.UniqueName, user.Username),
-                new Claim(ClaimTypes.Role, "SUPER_ADMIN")
+                new Claim(ClaimTypes.Role, role)
             };
+
+            if (!string.IsNullOrWhiteSpace(user.FullName))
+            {
+                claims.Add(new Claim("full_name", user.FullName));
+            }
+
+            foreach (var permission in AdminPermissions.GetPermissionsForRole(role))
+            {
+                claims.Add(new Claim("permission", permission));
+            }
 
             var creds = new SigningCredentials(_key, SecurityAlgorithms.HmacSha512Signature);
 

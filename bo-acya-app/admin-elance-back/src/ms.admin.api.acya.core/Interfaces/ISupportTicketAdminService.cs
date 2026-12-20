@@ -20,5 +20,9 @@ namespace ms.admin.api.acya.core.Interfaces
             int ticketId,
             string newStatus,
             CancellationToken cancellationToken = default);
+
+        Task<System.Collections.Generic.Dictionary<string, int>> GetTicketStatusCountsAsync(
+            string? tenantSlug = null,
+            CancellationToken cancellationToken = default);
     }
 }

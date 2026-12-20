@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ms.admin.api.acya.common.Auth;
 using ms.admin.api.acya.infrastructure;
 using System.Linq;
 using System.Threading.Tasks;
@@ -9,7 +10,7 @@ namespace ms.admin.api.acya.Controllers
 {
     [ApiController]
     [Route("api/admin/[controller]")]
-    [Authorize(Roles = "SUPER_ADMIN")]
+    [Authorize(Policy = AdminPermissions.AuditRead)]
     public class AuditLogsController : ControllerBase
     {
         private readonly MasterDbContext _context;
@@ -20,12 +21,42 @@ namespace ms.admin.api.acya.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetAuditLogs([FromQuery] int limit = 100)
+        public async Task<IActionResult> GetAuditLogs(
+            [FromQuery] int limit = 100,
+            [FromQuery] string? search = null,
+            [FromQuery] long? tenantId = null,
+            [FromQuery] string? action = null)
         {
-            var logs = await _context.MasterAuditLogs
+            var cappedLimit = limit is < 1 or > 500 ? 150 : limit;
+            var query = _context.MasterAuditLogs
+                .AsNoTracking()
                 .Include(l => l.Tenant)
+                .AsQueryable();
+
+            if (tenantId.HasValue)
+            {
+                query = query.Where(l => l.TenantId == tenantId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(action))
+            {
+                var act = action.Trim().ToLower();
+                query = query.Where(l => l.Action.ToLower().Contains(act));
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToLower();
+                query = query.Where(l =>
+                    l.Action.ToLower().Contains(term) ||
+                    (l.Details != null && l.Details.ToLower().Contains(term)) ||
+                    l.PerformedBy.ToLower().Contains(term) ||
+                    (l.Tenant != null && l.Tenant.Name.ToLower().Contains(term)));
+            }
+
+            var logs = await query
                 .OrderByDescending(l => l.Timestamp)
-                .Take(limit)
+                .Take(cappedLimit)
                 .Select(l => new {
                     l.Id,
                     l.TenantId,

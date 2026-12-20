@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using ms.admin.api.acya.common.Auth;
 using ms.admin.api.acya.core.Interfaces;
 using ms.admin.api.acya.infrastructure;
 using ms.admin.api.acya.infrastructure.Repositories;
@@ -56,6 +57,20 @@ builder.Services.AddAuthentication(options =>
             return Task.CompletedTask;
         }
     };
+});
+
+// Authorization Policies (SUPER_ADMIN always passes all policies for zero regression)
+builder.Services.AddAuthorization(options =>
+{
+    foreach (var perm in AdminPermissions.All)
+    {
+        var requiredPermission = perm;
+        options.AddPolicy(requiredPermission, policy =>
+            policy.RequireAuthenticatedUser()
+                  .RequireAssertion(ctx =>
+                      ctx.User.IsInRole(AdminRoles.SuperAdmin) ||
+                      ctx.User.HasClaim("permission", requiredPermission)));
+    }
 });
 
 // Services

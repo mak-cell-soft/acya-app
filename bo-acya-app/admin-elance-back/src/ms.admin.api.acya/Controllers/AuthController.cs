@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using ms.admin.api.acya.common.Auth;
 using ms.admin.api.acya.core.DTOs;
 using ms.admin.api.acya.infrastructure;
 using ms.admin.api.acya.Services;
@@ -45,12 +46,45 @@ namespace ms.admin.api.acya.Controllers
             }
 
             var token = _tokenService.CreateToken(user);
+            var role = string.IsNullOrWhiteSpace(user.Role) ? AdminRoles.SuperAdmin : AdminRoles.Normalize(user.Role);
 
             return Ok(new AuthResponse
             {
+                UserId = user.Id,
                 Token = token,
                 Username = user.Username,
-                Role = "SUPER_ADMIN"
+                FullName = user.FullName,
+                Email = user.Email,
+                Role = role,
+                Permissions = AdminPermissions.GetPermissionsForRole(role)
+            });
+        }
+
+        [Authorize]
+        [HttpGet("me")]
+        public async Task<IActionResult> Me()
+        {
+            var username = User.Identity?.Name
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value
+                ?? User.FindFirst("unique_name")?.Value;
+            if (string.IsNullOrEmpty(username))
+                return Unauthorized("User is not authenticated.");
+
+            var user = await _context.SuperAdminUsers.AsNoTracking().FirstOrDefaultAsync(u => u.Username == username);
+            if (user == null || !user.IsActive)
+                return Unauthorized("User not found or inactive.");
+
+            var role = string.IsNullOrWhiteSpace(user.Role) ? AdminRoles.SuperAdmin : AdminRoles.Normalize(user.Role);
+            return Ok(new AdminUserDto
+            {
+                Id = user.Id,
+                Username = user.Username,
+                FullName = user.FullName,
+                Email = user.Email,
+                Role = role,
+                IsActive = user.IsActive,
+                CreatedAt = user.CreatedAt,
+                Permissions = AdminPermissions.GetPermissionsForRole(role)
             });
         }
 
@@ -98,23 +132,38 @@ namespace ms.admin.api.acya.Controllers
             if (user == null || !user.IsActive)
                 return Unauthorized("User not found or inactive.");
 
+            var role = string.IsNullOrWhiteSpace(user.Role) ? AdminRoles.SuperAdmin : AdminRoles.Normalize(user.Role);
             if (user.Username == newUsername)
-                return Ok(new AuthResponse { Token = _tokenService.CreateToken(user), Username = user.Username, Role = "SUPER_ADMIN" });
+                return Ok(new AuthResponse
+                {
+                    UserId = user.Id,
+                    Token = _tokenService.CreateToken(user),
+                    Username = user.Username,
+                    FullName = user.FullName,
+                    Email = user.Email,
+                    Role = role,
+                    Permissions = AdminPermissions.GetPermissionsForRole(role)
+                });
 
             var exists = await _context.SuperAdminUsers.AnyAsync(u => u.Username == newUsername);
             if (exists)
                 return BadRequest("Ce nom d'utilisateur est déjà utilisé.");
 
             user.Username = newUsername;
+            user.UpdatedAt = System.DateTime.UtcNow;
             await _context.SaveChangesAsync();
 
             var newToken = _tokenService.CreateToken(user);
 
             return Ok(new AuthResponse
             {
+                UserId = user.Id,
                 Token = newToken,
                 Username = user.Username,
-                Role = "SUPER_ADMIN"
+                FullName = user.FullName,
+                Email = user.Email,
+                Role = role,
+                Permissions = AdminPermissions.GetPermissionsForRole(role)
             });
         }
     }

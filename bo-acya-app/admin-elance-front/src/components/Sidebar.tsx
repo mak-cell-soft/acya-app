@@ -23,13 +23,19 @@ import {
   Smartphone,
   Sparkles,
   Flame,
-  Ticket
+  Ticket,
+  Building2,
+  Kanban,
+  CalendarClock,
+  Users
 } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { useAuth } from "@/components/AuthProvider";
 
 export default function Sidebar() {
   const pathname = usePathname();
   const { t } = useI18n();
+  const { isSuperAdmin, hasPermission } = useAuth();
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"username" | "password">("username");
 
@@ -268,8 +274,8 @@ export default function Sidebar() {
 
       <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
         {(!isCollapsed || !mounted) && (
-          <div className="text-[10px] uppercase text-muted-foreground font-mono font-bold tracking-wider mb-2 mt-4 px-3 select-none">
-            {t("nav.commandCore")}
+          <div className="text-[10px] uppercase text-muted-foreground font-mono font-bold tracking-wider mb-2 mt-2 px-3 select-none">
+            {t("crmNav.sectionTitle")}
           </div>
         )}
         <Link
@@ -281,14 +287,53 @@ export default function Sidebar() {
           {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.overview")}</span>}
         </Link>
 
-        <Link
-          href="/enterprises"
-          className={getLinkClasses("/enterprises")}
-          title={isCollapsed ? t("nav.enterprises") : undefined}
-        >
-          <Shield className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.enterprises")}</span>}
-        </Link>
+        {hasPermission("crm.read") && (
+          <>
+            <Link
+              href="/crm/customers"
+              className={getLinkClasses("/crm/customers")}
+              title={isCollapsed ? t("crmNav.customers") : undefined}
+            >
+              <Building2 className="w-4.5 h-4.5 shrink-0" />
+              {(!isCollapsed || !mounted) && <span className="truncate">{t("crmNav.customers")}</span>}
+            </Link>
+
+            <Link
+              href="/crm/pipeline"
+              className={getLinkClasses("/crm/pipeline")}
+              title={isCollapsed ? t("crmNav.pipeline") : undefined}
+            >
+              <Kanban className="w-4.5 h-4.5 shrink-0" />
+              {(!isCollapsed || !mounted) && <span className="truncate">{t("crmNav.pipeline")}</span>}
+            </Link>
+
+            <Link
+              href="/crm/activities"
+              className={getLinkClasses("/crm/activities")}
+              title={isCollapsed ? t("crmNav.activities") : undefined}
+            >
+              <CalendarClock className="w-4.5 h-4.5 shrink-0" />
+              {(!isCollapsed || !mounted) && <span className="truncate">{t("crmNav.activities")}</span>}
+            </Link>
+          </>
+        )}
+
+        {isSuperAdmin && (
+          <>
+            {(!isCollapsed || !mounted) && (
+              <div className="text-[10px] uppercase text-muted-foreground font-mono font-bold tracking-wider mb-2 mt-5 px-3 select-none">
+                {t("nav.commandCore")}
+              </div>
+            )}
+
+            <Link
+              href="/enterprises"
+              className={getLinkClasses("/enterprises")}
+              title={isCollapsed ? t("nav.enterprises") : undefined}
+            >
+              <Shield className="w-4.5 h-4.5 shrink-0" />
+              {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.enterprises")}</span>}
+            </Link>
 
         <div className="space-y-1">
           <button
@@ -393,20 +438,34 @@ export default function Sidebar() {
           <Ticket className="w-4.5 h-4.5 shrink-0" />
           {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.supportTickets")}</span>}
         </Link>
+          </>
+        )}
 
         {(!isCollapsed || !mounted) && (
           <div className="text-[10px] uppercase text-muted-foreground font-mono font-bold tracking-wider mb-2 mt-6 px-3 select-none">
             {t("nav.systemSection")}
           </div>
         )}
-        <Link
-          href="/settings"
-          className={getLinkClasses("/settings")}
-          title={isCollapsed ? t("nav.settings") : undefined}
-        >
-          <Settings className="w-4.5 h-4.5 shrink-0" />
-          {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.settings")}</span>}
-        </Link>
+        {hasPermission("users.manage") && (
+          <Link
+            href="/users"
+            className={getLinkClasses("/users")}
+            title={isCollapsed ? t("crmNav.teamUsers") : undefined}
+          >
+            <Users className="w-4.5 h-4.5 shrink-0" />
+            {(!isCollapsed || !mounted) && <span className="truncate">{t("crmNav.teamUsers")}</span>}
+          </Link>
+        )}
+        {isSuperAdmin && (
+          <Link
+            href="/settings"
+            className={getLinkClasses("/settings")}
+            title={isCollapsed ? t("nav.settings") : undefined}
+          >
+            <Settings className="w-4.5 h-4.5 shrink-0" />
+            {(!isCollapsed || !mounted) && <span className="truncate">{t("nav.settings")}</span>}
+          </Link>
+        )}
       </nav>
 
       <div className={`p-3 border-t border-border ${isCollapsed ? "flex justify-center" : ""}`}>

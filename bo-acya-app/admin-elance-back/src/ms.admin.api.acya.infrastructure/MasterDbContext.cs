@@ -21,6 +21,12 @@ namespace ms.admin.api.acya.infrastructure
         public DbSet<EmailLog> EmailLogs { get; set; } = null!;
         public DbSet<EmailLogEvent> EmailLogEvents { get; set; } = null!;
         public DbSet<TenantActiveSession> TenantActiveSessions { get; set; } = null!;
+        public DbSet<CrmCustomer> CrmCustomers { get; set; } = null!;
+        public DbSet<CrmContact> CrmContacts { get; set; } = null!;
+        public DbSet<CrmContactChannel> CrmContactChannels { get; set; } = null!;
+        public DbSet<CrmOpportunity> CrmOpportunities { get; set; } = null!;
+        public DbSet<CrmInteraction> CrmInteractions { get; set; } = null!;
+        public DbSet<CrmActivity> CrmActivities { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -36,6 +42,12 @@ namespace ms.admin.api.acya.infrastructure
             modelBuilder.ApplyConfiguration(new EmailLogConfiguration());
             modelBuilder.ApplyConfiguration(new EmailLogEventConfiguration());
             modelBuilder.ApplyConfiguration(new TenantActiveSessionConfiguration());
+            modelBuilder.ApplyConfiguration(new CrmCustomerConfiguration());
+            modelBuilder.ApplyConfiguration(new CrmContactConfiguration());
+            modelBuilder.ApplyConfiguration(new CrmContactChannelConfiguration());
+            modelBuilder.ApplyConfiguration(new CrmOpportunityConfiguration());
+            modelBuilder.ApplyConfiguration(new CrmInteractionConfiguration());
+            modelBuilder.ApplyConfiguration(new CrmActivityConfiguration());
 
             modelBuilder.Entity<PlatformSetting>(entity =>
             {

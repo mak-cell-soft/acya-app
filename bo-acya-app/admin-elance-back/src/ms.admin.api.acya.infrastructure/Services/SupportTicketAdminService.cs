@@ -475,5 +475,84 @@ namespace ms.admin.api.acya.infrastructure.Services
             2 => "Échoué",
             _ => "En attente"
         };
+
+        public async Task<Dictionary<string, int>> GetTicketStatusCountsAsync(
+            string? tenantSlug = null,
+            CancellationToken cancellationToken = default)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["New"] = 0,
+                ["InProgress"] = 0,
+                ["WaitingForCustomer"] = 0,
+                ["Resolved"] = 0,
+                ["Closed"] = 0
+            };
+
+            try
+            {
+                var query = _context.Enterprises.AsNoTracking().AsQueryable();
+                if (!string.IsNullOrWhiteSpace(tenantSlug))
+                {
+                    var normalized = tenantSlug.Trim().ToLowerInvariant();
+                    query = query.Where(e => e.Slug.ToLower() == normalized);
+                }
+
+                var enterprises = await query
+                    .Select(e => new { e.SchemaName })
+                    .ToListAsync(cancellationToken);
+
+                var validSchemas = enterprises
+                    .Select(e => e.SchemaName)
+                    .Where(SchemaSanitizer.IsValidIdentifier)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+
+                if (validSchemas.Length == 0)
+                    return counts;
+
+                await using var conn = new NpgsqlConnection(GetConnectionString());
+                await conn.OpenAsync(cancellationToken);
+
+                var existingSchemas = new List<string>();
+                await using (var checkCmd = new NpgsqlCommand(
+                    "SELECT table_schema FROM information_schema.tables WHERE table_name = 'tbl_support_tickets' AND table_schema = ANY(@schemas);", conn))
+                {
+                    checkCmd.Parameters.AddWithValue("schemas", validSchemas);
+                    await using var reader = await checkCmd.ExecuteReaderAsync(cancellationToken);
+                    while (await reader.ReadAsync(cancellationToken))
+                    {
+                        existingSchemas.Add(reader.GetString(0));
+                    }
+                }
+
+                if (existingSchemas.Count == 0)
+                    return counts;
+
+                var unionParts = existingSchemas
+                    .Where(SchemaSanitizer.IsValidIdentifier)
+                    .Select(s => $"SELECT COALESCE(\"Status\", 'New') AS status FROM {SchemaSanitizer.QuoteIdentifier(s)}.tbl_support_tickets")
+                    .ToList();
+
+                if (unionParts.Count == 0)
+                    return counts;
+
+                var sql = $"SELECT status, COUNT(*)::int FROM ({string.Join(" UNION ALL ", unionParts)}) t GROUP BY status;";
+                await using var cmd = new NpgsqlCommand(sql, conn);
+                await using var rdr = await cmd.ExecuteReaderAsync(cancellationToken);
+                while (await rdr.ReadAsync(cancellationToken))
+                {
+                    var status = rdr.IsDBNull(0) ? "New" : rdr.GetString(0);
+                    var cnt = rdr.IsDBNull(1) ? 0 : rdr.GetInt32(1);
+                    counts[status] = cnt;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to aggregate support ticket status counts across tenant schemas.");
+            }
+
+            return counts;
+        }
     }
 }

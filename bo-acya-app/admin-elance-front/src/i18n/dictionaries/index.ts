@@ -6,6 +6,7 @@ import { supportEn, supportFr } from "./support";
 import { billingEn, billingFr } from "./billing";
 import { enterprisesEn, enterprisesFr } from "./enterprises";
 import { mobileEn, mobileFr } from "./mobile";
+import { crmEn, crmFr } from "./crm";
 
 export const enDictionary = {
   ...commonEn,
@@ -15,6 +16,7 @@ export const enDictionary = {
   ...billingEn,
   ...enterprisesEn,
   ...mobileEn,
+  ...crmEn,
 } as const;
 
 export type TranslationDictionary = DeepStringRecord<typeof enDictionary>;
@@ -27,6 +29,7 @@ export const frDictionary: TranslationDictionary = {
   ...billingFr,
   ...enterprisesFr,
   ...mobileFr,
+  ...crmFr,
 };
 
 export const dictionaries: Record<Locale, TranslationDictionary> = {

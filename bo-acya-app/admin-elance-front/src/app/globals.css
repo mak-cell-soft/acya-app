@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-space-grotesk), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -23,21 +25,50 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  
+
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 }
 
 @layer base {
+  /* Light Mode (default when .dark is not present) */
   :root {
+    --background: #f8fafc; /* Slate 50 */
+    --foreground: #0f172a; /* Slate 900 */
+    --card: #ffffff;
+    --card-foreground: #0f172a;
+    --popover: #ffffff;
+    --popover-foreground: #0f172a;
+    --primary: #059669; /* Emerald 600 */
+    --primary-foreground: #ffffff;
+    --secondary: #f1f5f9; /* Slate 100 */
+    --secondary-foreground: #0f172a;
+    --muted: #f1f5f9;
+    --muted-foreground: #475569; /* Slate 600 */
+    --accent: #059669;
+    --accent-foreground: #ffffff;
+    --destructive: #dc2626;
+    --destructive-foreground: #ffffff;
+    --border: #e2e8f0; /* Slate 200 */
+    --input: #cbd5e1; /* Slate 300 */
+    --ring: #059669;
+    --radius: 0.5rem;
+    --chart-grid: #e2e8f0;
+    --chart-text: #475569;
+    --chart-tooltip-bg: #ffffff;
+    --chart-tooltip-border: #e2e8f0;
+  }
+
+  /* Dark Mode */
+  .dark {
     --background: #09090b; /* Zinc 950 */
     --foreground: #fafafa;
     --card: #18181b; /* Zinc 900 */
     --card-foreground: #fafafa;
     --popover: #09090b;
     --popover-foreground: #fafafa;
-    --primary: #10b981; /* Emerald 500 - cyber accent */
+    --primary: #10b981; /* Emerald 500 */
     --primary-foreground: #022c22;
     --secondary: #27272a; /* Zinc 800 */
     --secondary-foreground: #fafafa;
@@ -50,13 +81,23 @@
     --border: #27272a;
     --input: #27272a;
     --ring: #10b981;
-    --radius: 0.3rem;
+    --radius: 0.5rem;
+    --chart-grid: #27272a;
+    --chart-text: #a1a1aa;
+    --chart-tooltip-bg: #18181b;
+    --chart-tooltip-border: #3f3f46;
   }
 }
 
 @layer base {
   * {
     @apply border-border;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
   }
   body {
     @apply bg-background text-foreground;
@@ -69,22 +110,121 @@
   p {
     text-wrap: pretty;
   }
-  .font-mono {
+  .font-mono,
+  .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 }
 
+/* Adaptive Glass Surface */
 .glass-panel {
-  background: rgba(24, 24, 27, 0.6);
+  background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+}
+
+.dark .glass-panel {
+  background: rgba(24, 24, 27, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.22);
 }
 
 .text-gradient {
+  background: linear-gradient(90deg, #059669, #2563eb);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.dark .text-gradient {
   background: linear-gradient(90deg, #10b981, #3b82f6);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+/* ── Light-Mode Compatibility Layer for Legacy Dark-Only Pages ─────────────── */
+/* Ensures existing modules (enterprises, billing, monitoring, mobile, modals) */
+/* remain crisp and high-contrast in Light Mode without breaking Dark Mode.    */
+html:not(.dark) .bg-slate-950,
+html:not(.dark) .bg-zinc-950,
+html:not(.dark) .bg-slate-950\/95,
+html:not(.dark) .bg-slate-950\/90,
+html:not(.dark) .bg-slate-950\/80,
+html:not(.dark) .bg-zinc-950\/90,
+html:not(.dark) .bg-zinc-950\/80 {
+  background-color: #ffffff !important;
+  color: #0f172a;
+}
+
+html:not(.dark) .bg-slate-900,
+html:not(.dark) .bg-zinc-900,
+html:not(.dark) .bg-slate-900\/95,
+html:not(.dark) .bg-slate-900\/90,
+html:not(.dark) .bg-slate-900\/80,
+html:not(.dark) .bg-slate-900\/70,
+html:not(.dark) .bg-slate-900\/60,
+html:not(.dark) .bg-slate-900\/50,
+html:not(.dark) .bg-zinc-900\/90,
+html:not(.dark) .bg-zinc-900\/80,
+html:not(.dark) .bg-zinc-900\/70,
+html:not(.dark) .bg-zinc-900\/60,
+html:not(.dark) .bg-zinc-900\/50 {
+  background-color: #f8fafc !important;
+  color: #0f172a;
+}
+
+html:not(.dark) .bg-slate-800,
+html:not(.dark) .bg-zinc-800,
+html:not(.dark) .bg-slate-800\/80,
+html:not(.dark) .bg-slate-800\/70,
+html:not(.dark) .bg-slate-800\/60,
+html:not(.dark) .bg-slate-800\/50,
+html:not(.dark) .bg-zinc-800\/80,
+html:not(.dark) .bg-zinc-800\/60,
+html:not(.dark) .bg-zinc-800\/50 {
+  background-color: #f1f5f9 !important;
+  color: #0f172a;
+}
+
+html:not(.dark) .border-slate-800,
+html:not(.dark) .border-zinc-800,
+html:not(.dark) .border-slate-700,
+html:not(.dark) .border-zinc-700 {
+  border-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .text-zinc-100,
+html:not(.dark) .text-slate-100,
+html:not(.dark) .text-zinc-200,
+html:not(.dark) .text-slate-200 {
+  color: #0f172a !important;
+}
+
+html:not(.dark) .text-zinc-300,
+html:not(.dark) .text-slate-300 {
+  color: #334155 !important;
+}
+
+html:not(.dark) .text-zinc-400,
+html:not(.dark) .text-slate-400 {
+  color: #64748b !important;
+}
+
+html:not(.dark) .text-emerald-400 {
+  color: #059669;
+}
+
+html:not(.dark) .text-amber-400 {
+  color: #d97706;
+}
+
+html:not(.dark) .text-rose-400 {
+  color: #e11d48;
+}
+
+html:not(.dark) .text-sky-400,
+html:not(.dark) .text-blue-400 {
+  color: #0284c7;
 }
 
 /* ── A4 Printable Subscription Invoice CSS ─────────────────────────────────── */
