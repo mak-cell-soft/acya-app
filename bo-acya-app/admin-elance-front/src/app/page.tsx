@@ -31,7 +31,17 @@ interface ServiceHealth {
   url: string;
   status: string;
   latencyMs: number;
-  error?: string;
+  errorMessage?: string | null;
+  error?: string | null;
+}
+
+function extractServicesList(payload: unknown): ServiceHealth[] {
+  if (Array.isArray(payload)) return payload as ServiceHealth[];
+  if (payload && typeof payload === "object" && "services" in payload) {
+    const services = (payload as { services?: unknown }).services;
+    if (Array.isArray(services)) return services as ServiceHealth[];
+  }
+  return [];
 }
 
 export default function Dashboard() {
@@ -85,7 +95,8 @@ export default function Dashboard() {
       }
 
       if (healthRes.ok) {
-        setServicesHealth(await healthRes.json());
+        const healthPayload = await healthRes.json();
+        setServicesHealth(extractServicesList(healthPayload));
       }
     } catch {
       setError("Impossible de charger les indicateurs du tableau de bord.");
@@ -103,7 +114,7 @@ export default function Dashboard() {
       apiFetch("admin/health/services")
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (d) setServicesHealth(d);
+          if (d) setServicesHealth(extractServicesList(d));
         })
         .catch(() => {});
     }, 30000);
@@ -415,9 +426,12 @@ export default function Dashboard() {
                       {svc.latencyMs}ms
                     </span>
                   </div>
-                  {svc.error && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 truncate" title={svc.error}>
-                      {svc.error}
+                  {(svc.errorMessage || svc.error) && (
+                    <p
+                      className="text-[11px] text-rose-600 dark:text-rose-400 truncate"
+                      title={svc.errorMessage || svc.error || undefined}
+                    >
+                      {svc.errorMessage || svc.error}
                     </p>
                   )}
                 </div>
