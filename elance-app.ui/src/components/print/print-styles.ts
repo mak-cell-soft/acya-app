@@ -3847,7 +3847,7 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       padding: 0;
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: #fff !important;
-      color: #0f172a;
+      color: #1E293B;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
       font-size: 8pt;
@@ -3859,7 +3859,7 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       max-width: 190mm;
       margin: 0 auto;
       background: #fff !important;
-      color: #0f172a;
+      color: #1E293B;
     }
 
     .po-mono {
@@ -3868,7 +3868,7 @@ export function getProductionOrderPrintStyles(reference?: string): string {
 
     .po-bold { font-weight: 700; }
     .po-small { font-size: 7.2pt; }
-    .po-muted-small { font-size: 6.6pt; color: #64748b; margin-top: 0.6mm; }
+    .po-muted-small { font-size: 6.6pt; color: #64748B; margin-top: 0.6mm; }
     .po-text-right { text-align: right; }
     .po-text-center { text-align: center; }
 
@@ -3880,7 +3880,8 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       gap: 6mm;
       padding-bottom: 4mm;
       margin-bottom: 4mm;
-      border-bottom: 2px solid #0f172a;
+      background: #FFFFFF;
+      border-bottom: 1.5px solid #2563EB;
     }
 
     .po-company-block {
@@ -3904,9 +3905,10 @@ export function getProductionOrderPrintStyles(reference?: string): string {
     .po-logo-emblem {
       width: 11mm;
       height: 11mm;
-      border-radius: 3mm;
-      background: #0f172a;
-      color: #fff;
+      border-radius: 2.5mm;
+      background: #EFF6FF;
+      color: #1E3A8A;
+      border: 1.5px solid #BFDBFE;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -3921,22 +3923,23 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       font-family: 'Outfit', sans-serif;
       font-size: 12.5pt;
       font-weight: 800;
-      color: #0f172a;
+      color: #1E293B;
       line-height: 1.15;
     }
 
     .po-company-meta {
       font-size: 7pt;
-      color: #334155;
+      color: #475569;
       line-height: 1.3;
     }
 
     .po-doc-identity {
       text-align: right;
-      border: 1.5px solid #cbd5e1;
+      border: 1px solid #CBD5E1;
+      border-top: 2.5px solid #2563EB;
       border-radius: 4px;
       padding: 2.5mm 3.5mm;
-      background: #f8fafc;
+      background: #F8FAFC;
       min-width: 64mm;
     }
 
@@ -3945,14 +3948,14 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.8px;
-      color: #64748b;
+      color: #64748B;
     }
 
     .po-doc-title {
       font-family: 'Outfit', sans-serif;
       font-size: 11.5pt;
       font-weight: 800;
-      color: #0f172a;
+      color: #1E293B;
       letter-spacing: 0.3px;
       margin-top: 0.5mm;
     }
@@ -3960,7 +3963,7 @@ export function getProductionOrderPrintStyles(reference?: string): string {
     .po-doc-ref {
       font-size: 9.5pt;
       font-weight: 700;
-      color: #1e3a8a;
+      color: #2563EB;
       margin-top: 1mm;
     }
 
@@ -3974,18 +3977,18 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       border-radius: 999px;
       font-size: 6.8pt;
       font-weight: 700;
-      border: 1px solid #cbd5e1;
+      border: 1px solid #CBD5E1;
     }
 
-    .po-badge-planned { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
-    .po-badge-inprogress { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-    .po-badge-completed { background: #fffbeb; color: #b45309; border-color: #fde68a; }
-    .po-badge-validated { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-    .po-badge-cancelled { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+    .po-badge-planned { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+    .po-badge-inprogress { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+    .po-badge-completed { background: #FFFBEB; color: #D97706; border-color: #FDE68A; }
+    .po-badge-validated { background: #ECFDF5; color: #059669; border-color: #A7F3D0; }
+    .po-badge-cancelled { background: #FEF2F2; color: #DC2626; border-color: #FECACA; }
 
     .po-doc-date {
       font-size: 6.5pt;
-      color: #64748b;
+      color: #64748B;
       margin-top: 1.5mm;
     }
 
@@ -3999,18 +4002,21 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      color: #1e3a8a;
-      margin-bottom: 2mm;
-      padding-bottom: 1mm;
-      border-bottom: 1px solid #e2e8f0;
+      color: #1E293B;
+      background: #EFF6FF;
+      border-left: 2.5px solid #2563EB;
+      border-bottom: 1px solid #BFDBFE;
+      border-radius: 2px;
+      padding: 1.2mm 2.2mm;
+      margin-bottom: 2.2mm;
     }
 
     /* 2. Order Info Grid */
     .po-order-info-card {
-      border: 1px solid #cbd5e1;
+      border: 1px solid #E2E8F0;
       border-radius: 4px;
       padding: 3mm;
-      background: #ffffff;
+      background: #FFFFFF;
     }
 
     .po-info-grid {
@@ -4033,21 +4039,21 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       font-size: 6.3pt;
       font-weight: 700;
       text-transform: uppercase;
-      color: #64748b;
+      color: #64748B;
       letter-spacing: 0.2px;
     }
 
     .po-info-value {
       font-size: 8pt;
-      color: #0f172a;
+      color: #1E293B;
     }
 
     /* 3. Progress */
     .po-progress-card {
-      border: 1px solid #cbd5e1;
+      border: 1px solid #E2E8F0;
       border-radius: 4px;
       padding: 2.5mm 3mm;
-      background: #f8fafc;
+      background: #F8FAFC;
     }
 
     .po-progress-header {
@@ -4059,27 +4065,27 @@ export function getProductionOrderPrintStyles(reference?: string): string {
 
     .po-progress-subtitle {
       font-size: 7pt;
-      color: #475569;
-      margin-top: 0.5mm;
+      color: #64748B;
+      margin-top: 0.8mm;
     }
 
     .po-progress-pct {
       font-size: 11pt;
       font-weight: 800;
-      color: #0f172a;
+      color: #2563EB;
     }
 
     .po-progress-track {
       width: 100%;
       height: 3mm;
-      background: #e2e8f0;
+      background: #E2E8F0;
       border-radius: 999px;
       overflow: hidden;
     }
 
     .po-progress-fill {
       height: 100%;
-      background: #1e3a8a;
+      background: #2563EB;
       border-radius: 999px;
     }
 
@@ -4095,15 +4101,16 @@ export function getProductionOrderPrintStyles(reference?: string): string {
     }
 
     .po-table th {
-      background: #0f172a;
-      color: #ffffff;
+      background: #EFF6FF;
+      color: #1E293B;
       font-size: 6.8pt;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.3px;
       text-align: left;
       padding: 1.8mm 2mm;
-      border: 1px solid #0f172a;
+      border: 1px solid #CBD5E1;
+      border-bottom: 1.5px solid #93C5FD;
     }
 
     .po-table th.po-text-right { text-align: right; }
@@ -4111,13 +4118,13 @@ export function getProductionOrderPrintStyles(reference?: string): string {
 
     .po-table td {
       padding: 1.8mm 2mm;
-      border: 1px solid #cbd5e1;
+      border: 1px solid #E2E8F0;
       vertical-align: top;
-      color: #0f172a;
+      color: #1E293B;
     }
 
     .po-table tbody tr:nth-child(even) {
-      background: #f8fafc;
+      background: #F8FAFC;
     }
 
     .po-step-badge {
@@ -4126,24 +4133,24 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       border-radius: 3px;
       font-size: 6.5pt;
       font-weight: 700;
-      border: 1px solid #cbd5e1;
+      border: 1px solid #CBD5E1;
       white-space: nowrap;
     }
 
-    .po-step-planned { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
-    .po-step-inprogress { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-    .po-step-completed { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-    .po-step-cancelled { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+    .po-step-planned { background: #F1F5F9; color: #475569; border-color: #CBD5E1; }
+    .po-step-inprogress { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+    .po-step-completed { background: #ECFDF5; color: #059669; border-color: #A7F3D0; }
+    .po-step-cancelled { background: #FEF2F2; color: #DC2626; border-color: #FECACA; }
 
     .po-empty-box {
-      border: 1px dashed #cbd5e1;
+      border: 1px dashed #CBD5E1;
       border-radius: 4px;
       padding: 3mm;
       text-align: center;
       font-size: 7.4pt;
       font-style: italic;
-      color: #64748b;
-      background: #f8fafc;
+      color: #64748B;
+      background: #F8FAFC;
     }
 
     /* Financial Summary */
@@ -4154,56 +4161,58 @@ export function getProductionOrderPrintStyles(reference?: string): string {
     }
 
     .po-cost-card {
-      border: 1px solid #cbd5e1;
+      border: 1px solid #E2E8F0;
       border-radius: 4px;
       padding: 2.5mm;
-      background: #f8fafc;
+      background: #F8FAFC;
     }
 
     .po-cost-highlight {
-      background: #0f172a;
-      border-color: #0f172a;
-      color: #ffffff;
+      background: #EFF6FF;
+      border: 1.5px solid #2563EB;
+      color: #1E293B;
     }
 
     .po-cost-label {
       font-size: 6.4pt;
       font-weight: 700;
       text-transform: uppercase;
-      color: #64748b;
+      color: #64748B;
     }
 
     .po-cost-highlight .po-cost-label {
-      color: #cbd5e1;
+      color: #1E3A8A;
     }
 
     .po-cost-value {
       font-size: 9.5pt;
       font-weight: 800;
-      color: #0f172a;
+      color: #1E293B;
       margin-top: 0.8mm;
     }
 
     .po-cost-highlight .po-cost-value {
-      color: #fbbf24;
+      color: #1D4ED8;
     }
 
     .po-cost-sub {
       font-size: 6.2pt;
-      color: #64748b;
+      color: #64748B;
       margin-top: 0.6mm;
     }
 
     .po-cost-highlight .po-cost-sub {
-      color: #e2e8f0;
+      color: #334155;
+      font-weight: 600;
     }
 
     /* Notes */
     .po-notes-box {
-      border: 1px solid #cbd5e1;
+      border: 1px solid #E2E8F0;
+      border-left: 2.5px solid #2563EB;
       border-radius: 4px;
       padding: 2.5mm 3mm;
-      background: #fffbeb;
+      background: #F8FAFC;
     }
 
     .po-notes-content {
@@ -4222,10 +4231,10 @@ export function getProductionOrderPrintStyles(reference?: string): string {
     }
 
     .po-sig-box {
-      border: 1px solid #cbd5e1;
+      border: 1px solid #CBD5E1;
       border-radius: 4px;
       padding: 2.5mm;
-      background: #f8fafc;
+      background: #F8FAFC;
       text-align: center;
       min-height: 22mm;
       display: flex;
@@ -4237,7 +4246,7 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       font-size: 6.8pt;
       font-weight: 800;
       text-transform: uppercase;
-      color: #0f172a;
+      color: #1E293B;
     }
 
     .po-sig-space {
@@ -4247,8 +4256,8 @@ export function getProductionOrderPrintStyles(reference?: string): string {
 
     .po-sig-caption {
       font-size: 6pt;
-      color: #64748b;
-      border-top: 1px dashed #cbd5e1;
+      color: #64748B;
+      border-top: 1px dashed #CBD5E1;
       padding-top: 1mm;
     }
 
@@ -4257,11 +4266,11 @@ export function getProductionOrderPrintStyles(reference?: string): string {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-top: 1px solid #cbd5e1;
+      border-top: 1px solid #CBD5E1;
       padding-top: 2mm;
       margin-top: 4mm;
       font-size: 6.5pt;
-      color: #64748b;
+      color: #64748B;
     }
 
     .po-avoid-break {

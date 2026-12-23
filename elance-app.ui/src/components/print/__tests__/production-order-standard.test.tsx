@@ -272,7 +272,7 @@ describe('ProductionOrderStandard printable document', () => {
     expect(html).toContain('&lt;script&gt;');
   });
 
-  it('generates A4 portrait multi-page print CSS with page numbering and repeating table headers', () => {
+  it('generates A4 portrait multi-page print CSS with light ink-friendly styling, page numbering, and repeating table headers', () => {
     const css = getProductionOrderPrintStyles('OF-1223-CUIS-MARSA');
 
     expect(css).toContain('size: A4 portrait;');
@@ -281,5 +281,10 @@ describe('ProductionOrderStandard printable document', () => {
     expect(css).toContain('display: table-header-group');
     expect(css).toContain('break-inside: avoid');
     expect(css).toContain('OF-1223-CUIS-MARSA');
+
+    // Light, printer-friendly industrial palette (no dark navy background blocks)
+    expect(css).toContain('#EFF6FF');
+    expect(css).toContain('#2563EB');
+    expect(css).not.toContain('background: #0f172a');
   });
 });

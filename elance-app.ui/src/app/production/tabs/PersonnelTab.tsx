@@ -334,17 +334,17 @@ export function PersonnelTab() {
             </div>
 
             {/* Total Calculated Payable */}
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-md space-y-1">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+            <div className="p-4 rounded-2xl bg-[#EFF6FF] border border-blue-200/80 text-slate-900 shadow-xs space-y-1">
+              <span className="text-[11px] font-semibold text-blue-900/80 uppercase tracking-wider block">
                 Montant Total Calculé à Payer
               </span>
               <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-amber-400">
+                <span className="text-2xl font-black font-mono text-blue-700">
                   {(monthlySummary?.totalPayableAmount ?? 0).toFixed(3)}
                 </span>
-                <span className="text-xs text-slate-300 font-bold">TND</span>
+                <span className="text-xs text-blue-600/80 font-bold">TND</span>
               </div>
-              <span className="text-[10px] text-slate-400 block">
+              <span className="text-[10px] text-slate-500 block">
                 Base calculée (ordres non annulés + divers)
               </span>
             </div>

@@ -128,36 +128,36 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
   return (
     <div className="space-y-6">
       {/* Top Banner with Actions */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white shadow-xl relative overflow-hidden">
-        {/* Subtle decorative background pattern */}
-        <div className="absolute right-0 top-0 bottom-0 w-96 bg-gradient-to-l from-amber-500/10 to-transparent pointer-events-none" />
+      <div className="p-6 rounded-2xl bg-gradient-to-r from-white via-[#F8FAFC] to-[#EFF6FF]/60 text-slate-900 border border-slate-200 shadow-xs relative overflow-hidden">
+        {/* Subtle blue top-right decorative accent */}
+        <div className="absolute right-0 top-0 bottom-0 w-72 bg-gradient-to-l from-blue-50/70 to-transparent pointer-events-none" />
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2">
             <div className="flex items-center gap-3 flex-wrap">
-              <span className="text-xl font-black tracking-tight font-mono text-amber-400">
+              <span className="text-xl font-black tracking-tight font-mono text-blue-600">
                 {order.reference}
               </span>
-              <ProductionStatusBadge status={order.status} className="bg-white/10 text-white border-white/20" />
+              <ProductionStatusBadge status={order.status} />
             </div>
 
-            <p className="text-slate-300 text-sm font-medium">
+            <p className="text-slate-700 text-sm font-medium">
               {order.description || 'Ordre de fabrication et transformation de matières.'}
             </p>
 
-            <div className="flex items-center gap-4 text-xs text-slate-400 flex-wrap pt-1">
+            <div className="flex items-center gap-4 text-xs text-slate-500 flex-wrap pt-1">
               <span className="flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                <MapPin className="w-3.5 h-3.5 text-blue-600" />
                 {order.status !== 'Validated' && order.status !== 'Cancelled' && allSites.length > 0 ? (
                   <select
                     value={order.salesSiteId}
                     onChange={(e) => handleSiteChange(Number(e.target.value))}
                     disabled={updateOrderMutation.isPending}
-                    className="bg-slate-800/90 text-amber-300 font-semibold border border-amber-500/30 rounded-lg px-2 py-0.5 text-xs focus:ring-1 focus:ring-amber-400 focus:outline-none"
+                    className="bg-white text-slate-800 font-semibold border border-slate-200 hover:border-blue-300 rounded-lg px-2 py-0.5 text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none shadow-2xs"
                     title="Changer le dépôt source"
                   >
                     {allSites.map((site: any) => (
-                      <option key={site.id} value={site.id} className="bg-slate-900 text-white">
+                      <option key={site.id} value={site.id} className="bg-white text-slate-900">
                         {site.gov ? `${site.gov} - ` : ''}
                         {site.address || `Dépôt #${site.id}`}
                         {site.isForsale ? ' (Dépôt Principal / Vente)' : ''}
@@ -165,7 +165,7 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
                     ))}
                   </select>
                 ) : (
-                  <span className="text-slate-300 font-medium">
+                  <span className="text-slate-700 font-semibold">
                     {order.salesSiteName || `Dépôt #${order.salesSiteId}`}
                   </span>
                 )}
@@ -178,26 +178,26 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
               <span className="flex items-center gap-1.5">
                 <Package className="w-3.5 h-3.5 text-slate-400" />
                 Objectif :{' '}
-                <strong className="text-white font-mono">{order.plannedOutputQuantity} unités</strong>
+                <strong className="text-slate-900 font-mono">{order.plannedOutputQuantity} unités</strong>
               </span>
             </div>
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             {onPrint && (
               <Button
                 type="button"
                 variant="outline"
                 onClick={onPrint}
                 disabled={isPrinting}
-                className="bg-white/10 hover:bg-white/20 text-white border-white/25 hover:border-white/40 text-xs font-bold gap-2 h-10 px-4 transition-all active:scale-95"
+                className="bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border-slate-200 hover:border-blue-300 text-xs font-bold gap-2 h-10 px-4 shadow-2xs transition-all active:scale-95"
                 title="Imprimer l'ordre de fabrication"
               >
                 {isPrinting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
                 ) : (
-                  <Printer className="w-4 h-4 text-amber-300" />
+                  <Printer className="w-4 h-4 text-blue-600" />
                 )}
                 Imprimer
               </Button>
@@ -207,7 +207,7 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
               <Button
                 onClick={handleStart}
                 disabled={startMutation.isPending}
-                className="bg-corp-blue-600 hover:bg-corp-blue-700 text-white text-xs font-bold gap-2 h-10 px-4 shadow-md active:scale-95 transition-all"
+                className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold gap-2 h-10 px-4 shadow-xs active:scale-95 transition-all"
               >
                 <Play className="w-4 h-4 fill-white" />
                 {startMutation.isPending ? 'Démarrage...' : 'Démarrer la Fabrication'}
@@ -218,7 +218,7 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
               <Button
                 onClick={handleOpenValidate}
                 disabled={validateMutation.isPending}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold gap-2 h-10 px-5 shadow-lg shadow-emerald-900/30 active:scale-95 transition-all"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold gap-2 h-10 px-5 shadow-xs active:scale-95 transition-all"
               >
                 <ShieldCheck className="w-4 h-4" />
                 {validateMutation.isPending ? 'Validation en cours...' : 'Valider & Mettre à jour Stock'}
@@ -230,7 +230,7 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
                 variant="outline"
                 onClick={handleOpenCancel}
                 disabled={cancelMutation.isPending}
-                className="bg-white/10 hover:bg-rose-900/40 text-slate-300 hover:text-rose-200 border-white/20 hover:border-rose-500/50 text-xs font-medium gap-1.5 h-10 px-3 transition-all"
+                className="bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border-slate-200 hover:border-rose-200 text-xs font-semibold gap-1.5 h-10 px-3 transition-all"
               >
                 <XCircle className="w-4 h-4" />
                 Annuler l'Ordre
@@ -250,10 +250,10 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
                   }
                 }}
                 disabled={deleteMutation.isPending}
-                className="bg-rose-950/20 hover:bg-rose-900/50 text-rose-300 hover:text-rose-100 border-rose-500/30 hover:border-rose-500/60 text-xs font-semibold gap-1.5 h-10 px-3 transition-all"
+                className="bg-rose-50/70 hover:bg-rose-100 text-rose-700 border-rose-200 hover:border-rose-300 text-xs font-semibold gap-1.5 h-10 px-3 transition-all"
                 title="Supprimer l'ordre (Administrateurs uniquement)"
               >
-                <Trash2 className="w-4 h-4 text-rose-400" />
+                <Trash2 className="w-4 h-4 text-rose-600" />
                 Supprimer l'Ordre
               </Button>
             )}
@@ -339,24 +339,24 @@ export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabP
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
-          className="p-5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-md relative overflow-hidden"
+          className="p-5 rounded-2xl bg-[#EFF6FF] border border-blue-200/80 text-slate-900 shadow-xs hover:shadow-md transition-shadow relative overflow-hidden"
         >
-          <div className="flex items-center justify-between text-slate-300 text-xs font-bold uppercase tracking-wider">
+          <div className="flex items-center justify-between text-blue-900/80 text-xs font-bold uppercase tracking-wider">
             <span>Coût de Revient Unitaire</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">
               <Sparkles className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-2xl font-black font-mono tracking-tight text-amber-400">
+            <span className="text-2xl font-black font-mono tracking-tight text-blue-700">
               {(order.unitProductionCost ?? 0).toLocaleString('fr-FR', {
                 minimumFractionDigits: 3,
                 maximumFractionDigits: 3,
               })}
             </span>
-            <span className="text-xs font-bold text-slate-300 ml-1.5">TND / U</span>
+            <span className="text-xs font-bold text-blue-600/80 ml-1.5">TND / U</span>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">
+          <p className="text-[11px] text-slate-500 mt-1">
             Sur {order.actualOutputQuantity ?? order.plannedOutputQuantity} unités produites
           </p>
         </motion.div>

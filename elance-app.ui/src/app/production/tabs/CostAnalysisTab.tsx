@@ -46,32 +46,32 @@ export function CostAnalysisTab({ order }: CostAnalysisTabProps) {
         </div>
 
         {/* Visual progress segments */}
-        <div className="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex">
+        <div className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200/70">
           {matPct > 0 && (
             <div
               style={{ width: `${matPct}%` }}
-              className="bg-amber-500 hover:bg-amber-600 transition-all"
+              className="bg-amber-400 hover:bg-amber-500 transition-all"
               title={`Matières: ${matPct}%`}
             />
           )}
           {manualLaborPct > 0 && (
             <div
               style={{ width: `${manualLaborPct}%` }}
-              className="bg-indigo-500 hover:bg-indigo-600 transition-all"
+              className="bg-indigo-400 hover:bg-indigo-500 transition-all"
               title={`Forfait MO Manuel: ${manualLaborPct}%`}
             />
           )}
           {employeeLaborPct > 0 && (
             <div
               style={{ width: `${employeeLaborPct}%` }}
-              className="bg-blue-600 hover:bg-blue-700 transition-all"
+              className="bg-blue-500 hover:bg-blue-600 transition-all"
               title={`MO Ouvriers (Pointage): ${employeeLaborPct}%`}
             />
           )}
           {otherPct > 0 && (
             <div
               style={{ width: `${otherPct}%` }}
-              className="bg-purple-500 hover:bg-purple-600 transition-all"
+              className="bg-purple-400 hover:bg-purple-500 transition-all"
               title={`Autres: ${otherPct}%`}
             />
           )}
@@ -156,50 +156,66 @@ export function CostAnalysisTab({ order }: CostAnalysisTabProps) {
       </div>
 
       {/* Unit Economics Card */}
-      <div className="p-6 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-lg space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-amber-400" />
-            <h4 className="text-sm font-bold tracking-tight">Rentabilité & Coût Unitaire de Sortie</h4>
+      <div className="p-6 rounded-2xl bg-white border border-blue-200/80 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <h4 className="text-sm font-bold tracking-tight text-slate-900">
+              Rentabilité &amp; Coût Unitaire de Sortie
+            </h4>
           </div>
-          <span className="text-xs text-slate-400">Calcul Backend Autoritaire</span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 self-start sm:self-auto">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Calcul Backend Autoritaire
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-2">
-          <div>
-            <span className="text-slate-400 text-xs font-medium">Quantité Totale Fabriquée</span>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-black font-mono tracking-tight text-white">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+            <span className="text-slate-500 text-xs font-semibold uppercase tracking-wider block">
+              Quantité Totale Fabriquée
+            </span>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-black font-mono tracking-tight text-slate-900">
                 {outputQty}
               </span>
-              <span className="text-xs text-slate-400">unités</span>
+              <span className="text-xs text-slate-500 font-semibold">unités</span>
             </div>
           </div>
 
-          <div>
-            <span className="text-slate-400 text-xs font-medium">Coût Unitaire de Revient</span>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-black font-mono tracking-tight text-amber-400">
+          <div className="p-4 rounded-xl bg-[#EFF6FF] border border-blue-200/80">
+            <span className="text-blue-900/80 text-xs font-semibold uppercase tracking-wider block">
+              Coût Unitaire de Revient
+            </span>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-black font-mono tracking-tight text-blue-700">
                 {(order.unitProductionCost ?? 0).toFixed(3)}
               </span>
-              <span className="text-xs text-slate-300 font-bold">TND / U</span>
+              <span className="text-xs text-blue-600/80 font-bold">TND / U</span>
             </div>
           </div>
 
-          <div>
-            <span className="text-slate-400 text-xs font-medium">Charge Main d'Œuvre / Unité</span>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-black font-mono tracking-tight text-slate-200">
+          <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200/80">
+            <span className="text-amber-900/80 text-xs font-semibold uppercase tracking-wider block">
+              Charge Main d&apos;Œuvre / Unité
+            </span>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-black font-mono tracking-tight text-amber-700">
                 {outputQty > 0 ? (laborCost / outputQty).toFixed(3) : '0.000'}
               </span>
-              <span className="text-xs text-slate-400">TND / U</span>
+              <span className="text-xs text-amber-700/80 font-bold">TND / U</span>
             </div>
           </div>
         </div>
 
-        <p className="text-[11px] text-slate-400 border-t border-slate-700/80 pt-3 leading-relaxed">
-          💡 <strong>Intégrité comptable :</strong> Le coût de revient comprend les matières consommées, le forfait manuel de chaque étape, et les sessions réelles des ouvriers pointés. Les travaux payables hors fabrication (ateliers/maintenance) ne sont jamais inclus dans le coût de fabrication des ordres.
-        </p>
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600 leading-relaxed flex items-start gap-2">
+          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+          <p>
+            <strong className="text-slate-800">Intégrité comptable :</strong> Le coût de revient comprend les matières consommées, le forfait manuel de chaque étape, et les sessions réelles des ouvriers pointés. Les travaux payables hors fabrication (ateliers/maintenance) ne sont jamais inclus dans le coût de fabrication des ordres.
+          </p>
+        </div>
       </div>
 
       {/* Step by Step Breakdown */}

@@ -235,8 +235,8 @@ export default function ProductionPage() {
         {/* Top Header & Section Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-xs">
-              <Factory className="w-5 h-5 text-corp-blue-400" />
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-200/80 flex items-center justify-center shadow-2xs">
+              <Factory className="w-5 h-5" />
             </div>
             <div>
               <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
@@ -282,7 +282,7 @@ export default function ProductionPage() {
             {canAdd && mainView === 'orders' && (
               <Button
                 onClick={() => setIsCreateOpen(true)}
-                className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold gap-1.5 h-9 shadow-xs active:scale-95 transition-all"
+                className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold gap-1.5 h-9 shadow-xs active:scale-95 transition-all"
               >
                 <Plus className="w-4 h-4" /> Nouvel Ordre
               </Button>
@@ -330,7 +330,7 @@ export default function ProductionPage() {
                     className={cn(
                       'px-3 py-1.5 rounded-lg font-semibold text-xs whitespace-nowrap transition-all',
                       isActive
-                        ? 'bg-slate-900 text-white shadow-xs'
+                        ? 'bg-blue-600 text-white shadow-xs'
                         : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200/80'
                     )}
                   >

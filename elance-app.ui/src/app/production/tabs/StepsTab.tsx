@@ -155,7 +155,7 @@ export function StepsTab({ order }: StepsTabProps) {
           <Button
             size="sm"
             onClick={() => setIsAddStepOpen(true)}
-            className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold gap-1.5 h-9"
+            className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold gap-1.5 h-9"
           >
             <Plus className="w-4 h-4" /> Ajouter une étape
           </Button>
@@ -234,7 +234,7 @@ export function StepsTab({ order }: StepsTabProps) {
             {/* Step Top Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-slate-900 text-white font-mono font-bold text-sm flex items-center justify-center shadow-xs">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/80 font-mono font-bold text-sm flex items-center justify-center shadow-2xs">
                   {step.stepNumber}
                 </div>
                 <div>
