@@ -50,12 +50,13 @@ import { CustomerReportStandard } from './customer-report-standard';
 import { CustomersListStandard } from './customers-list-standard';
 import { SupplierReportStandard } from './supplier-report-standard';
 import { SuppliersListStandard } from './suppliers-list-standard';
-import { getCustomerReportPrintStyles, getArticlesInventoryPrintStyles, getRegisteredInventoryPrintStyles, getProductionOrderPrintStyles } from './print-styles';
+import { getCustomerReportPrintStyles, getArticlesInventoryPrintStyles, getRegisteredInventoryPrintStyles, getProductionOrderPrintStyles, getProductionMonthlyPayrollPrintStyles } from './print-styles';
 import { ArticlesInventoryStandard, ArticlesFilterInfo } from './articles-inventory-standard';
 import { RegisteredInventoryStandard } from './registered-inventory-standard';
 import { ProductionOrderStandard } from './production-order-standard';
+import { ProductionMonthlyPayrollStandard, formatPayrollPeriodLabel } from './production-monthly-payroll-standard';
 import { Article } from '@/types/article';
-import { ProductionOrder } from '@/types/production';
+import { MonthlyEmployeePayableSummary, ProductionOrder } from '@/types/production';
 import { PurchasedMerchandise } from '@/services/components/deep-search.service';
 
 interface PrintVariantDialogProps {
@@ -103,7 +104,8 @@ interface PrintVariantDialogProps {
   articlesStockMap?: Map<number, { total: number; breakdown: { siteName: string; quantity: number; unit: string }[] }>;
   articlesFilterInfo?: ArticlesFilterInfo;
   productionOrder?: ProductionOrder | null;
-  docType: 'bl' | 'quote' | 'invoice' | 'purchase' | 'purchase-order' | 'purchase-receipt' | 'purchase-invoice' | 'purchase-return' | 'transfer' | 'leave' | 'advance' | 'payslip' | 'customer-statement' | 'supplier-statement' | 'document-list' | 'bank-statement' | 'caisse-remise' | 'supplier-payment' | 'bordereau-versement' | 'supplier-payments-list' | 'stock-inventory' | 'customer-report' | 'customers-list' | 'suppliers-list' | 'supplier-report' | 'articles-inventory' | 'inventory' | 'registered-inventory' | 'production-order' | null | undefined;
+  monthlyPayrollSummary?: MonthlyEmployeePayableSummary | null;
+  docType: 'bl' | 'quote' | 'invoice' | 'purchase' | 'purchase-order' | 'purchase-receipt' | 'purchase-invoice' | 'purchase-return' | 'transfer' | 'leave' | 'advance' | 'payslip' | 'customer-statement' | 'supplier-statement' | 'document-list' | 'bank-statement' | 'caisse-remise' | 'supplier-payment' | 'bordereau-versement' | 'supplier-payments-list' | 'stock-inventory' | 'customer-report' | 'customers-list' | 'suppliers-list' | 'supplier-report' | 'articles-inventory' | 'inventory' | 'registered-inventory' | 'production-order' | 'production-monthly-payroll' | null | undefined;
 }
 
 export function PrintVariantDialog({
@@ -151,16 +153,17 @@ export function PrintVariantDialog({
   articlesStockMap,
   articlesFilterInfo,
   productionOrder,
+  monthlyPayrollSummary,
   docType,
 }: PrintVariantDialogProps) {
   const { data: enterprise, isLoading } = useEnterprise();
   const { data: printLocale } = usePrintLocale();
   const [printing, setPrinting] = useState(false);
 
-  // Auto-trigger print for single-variant HR documents, statements, caisse-remise, supplier-payment, bordereau-versement, payslip, supplier-payments-list, stock-inventory, customer/supplier reports & lists, articles inventory, registered physical inventory, and production orders as soon as enterprise settings load
+  // Auto-trigger print for single-variant HR documents, statements, caisse-remise, supplier-payment, bordereau-versement, payslip, supplier-payments-list, stock-inventory, customer/supplier reports & lists, articles inventory, registered physical inventory, production orders, and production monthly payroll summary as soon as enterprise settings load
   React.useEffect(() => {
     if (isOpen && enterprise && !isLoading && !printing && 
-       (docType === 'leave' || docType === 'advance' || docType === 'payslip' || docType === 'customer-statement' || docType === 'supplier-statement' || docType === 'document-list' || docType === 'caisse-remise' || docType === 'supplier-payment' || docType === 'bordereau-versement' || docType === 'supplier-payments-list' || docType === 'stock-inventory' || docType === 'customer-report' || docType === 'customers-list' || docType === 'suppliers-list' || docType === 'supplier-report' || docType === 'articles-inventory' || docType === 'inventory' || docType === 'registered-inventory' || docType === 'production-order')) {
+       (docType === 'leave' || docType === 'advance' || docType === 'payslip' || docType === 'customer-statement' || docType === 'supplier-statement' || docType === 'document-list' || docType === 'caisse-remise' || docType === 'supplier-payment' || docType === 'bordereau-versement' || docType === 'supplier-payments-list' || docType === 'stock-inventory' || docType === 'customer-report' || docType === 'customers-list' || docType === 'suppliers-list' || docType === 'supplier-report' || docType === 'articles-inventory' || docType === 'inventory' || docType === 'registered-inventory' || docType === 'production-order' || docType === 'production-monthly-payroll')) {
       handlePrint('standard');
     }
   }, [isOpen, enterprise, isLoading, docType]);
@@ -187,6 +190,7 @@ export function PrintVariantDialog({
     docType !== 'inventory' &&
     docType !== 'registered-inventory' &&
     docType !== 'production-order' &&
+    docType !== 'production-monthly-payroll' &&
     (!document || !docType)
   ) return null;
   if (docType === 'transfer' && !transfer) return null;
@@ -207,6 +211,7 @@ export function PrintVariantDialog({
   if (docType === 'suppliers-list' && !suppliersList) return null;
   if (docType === 'articles-inventory' && !articlesList) return null;
   if (docType === 'production-order' && !productionOrder) return null;
+  if (docType === 'production-monthly-payroll' && !monthlyPayrollSummary) return null;
 
   /**
    * Executes the print flow by generating markup, injecting it into a hidden iframe,
@@ -501,6 +506,20 @@ export function PrintVariantDialog({
             generatedAt={new Date()}
           />
         );
+      } else if (docType === 'production-monthly-payroll' && monthlyPayrollSummary) {
+        const periodLabel = formatPayrollPeriodLabel(
+          monthlyPayrollSummary.year,
+          monthlyPayrollSummary.month
+        );
+        printDocNumber = `RECAP-REMUNERATIONS-${monthlyPayrollSummary.year}-${String(monthlyPayrollSummary.month).padStart(2, '0')}`;
+        styleCss = getProductionMonthlyPayrollPrintStyles(periodLabel);
+        contentHtml = renderToStaticMarkup(
+          <ProductionMonthlyPayrollStandard
+            summary={monthlyPayrollSummary}
+            enterprise={enterprise}
+            generatedAt={new Date()}
+          />
+        );
       }
 
       // 2. Create a temporary hidden iframe to isolate print styles from the main Next.js layout
@@ -579,7 +598,8 @@ export function PrintVariantDialog({
     docType === 'stock-inventory' ||
     docType === 'inventory' ||
     docType === 'registered-inventory' ||
-    docType === 'production-order';
+    docType === 'production-order' ||
+    docType === 'production-monthly-payroll';
 
   if (isAutoPrint) {
     return null;

@@ -20,6 +20,7 @@ import {
   Wrench,
   Search,
   X,
+  Printer,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,7 +35,8 @@ import {
 } from '@/hooks/use-production';
 import { usePersons } from '@/hooks/use-team';
 import { formatCalendarDate, getTodayCalendarDate } from '@/lib/production-labor-utils';
-import { ProductionOtherWorkEntry } from '@/types/production';
+import { ProductionOtherWorkEntry, MonthlyEmployeePayableSummary } from '@/types/production';
+import { PrintVariantDialog } from '@/components/print/print-trigger-button';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -60,12 +62,29 @@ export function PersonnelTab() {
   // ── Monthly Payables State ─────────────────────────────────────────────────
   const [selectedYear, setSelectedYear] = useState<number>(currentDate.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(currentDate.getMonth() + 1);
+  const [isPrintMonthlyOpen, setIsPrintMonthlyOpen] = useState(false);
 
   const {
     data: monthlySummary,
     isLoading: isMonthlyLoading,
     error: monthlyError,
   } = useMonthlyPayableSummary(selectedYear, selectedMonth);
+
+  const printableMonthlySummary: MonthlyEmployeePayableSummary = useMemo(
+    () =>
+      monthlySummary ?? {
+        year: selectedYear,
+        month: selectedMonth,
+        totalManufacturingHours: 0,
+        totalManufacturingAmount: 0,
+        totalOtherHours: 0,
+        totalOtherAmount: 0,
+        totalPayableHours: 0,
+        totalPayableAmount: 0,
+        employees: [],
+      },
+    [monthlySummary, selectedYear, selectedMonth]
+  );
 
   // ── Standalone Other Work State & Filters ──────────────────────────────────
   const [filterStartDate, setFilterStartDate] = useState<string>('');
@@ -275,11 +294,25 @@ export function PersonnelTab() {
               </button>
             </div>
 
-            <div className="text-xs text-slate-500 flex items-center gap-2">
-              <Info className="w-4 h-4 text-corp-blue-600 shrink-0" />
-              <span>
-                Période : <strong>{MONTH_NAMES[selectedMonth - 1]} {selectedYear}</strong> — Les montants indiqués représentent les rémunérations calculées sur les sessions effectives.
-              </span>
+            <div className="flex items-center justify-between sm:justify-end gap-3 flex-wrap">
+              <div className="text-xs text-slate-500 flex items-center gap-2">
+                <Info className="w-4 h-4 text-corp-blue-600 shrink-0" />
+                <span>
+                  Période : <strong>{MONTH_NAMES[selectedMonth - 1]} {selectedYear}</strong> — Les montants indiqués représentent les rémunérations calculées sur les sessions effectives.
+                </span>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsPrintMonthlyOpen(true)}
+                disabled={isMonthlyLoading || Boolean(monthlyError)}
+                className="bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border-slate-200 hover:border-blue-300 text-xs font-bold gap-2 h-9 px-3.5 shadow-2xs shrink-0 transition-all active:scale-95"
+                title={`Imprimer le récapitulatif mensuel (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`}
+              >
+                <Printer className="w-4 h-4 text-blue-600" />
+                Imprimer
+              </Button>
             </div>
           </div>
 
@@ -711,6 +744,14 @@ export function PersonnelTab() {
           </div>
         </form>
       </ProductionModal>
+
+      {/* Monthly Production Payroll Summary Print Dialog (isolated A4 iframe) */}
+      <PrintVariantDialog
+        isOpen={isPrintMonthlyOpen}
+        onClose={() => setIsPrintMonthlyOpen(false)}
+        docType="production-monthly-payroll"
+        monthlyPayrollSummary={printableMonthlySummary}
+      />
     </div>
   );
 }
