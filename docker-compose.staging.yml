@@ -1,0 +1,159 @@
+# Dedicated Isolated Staging Stack for Élancé ERP (ACYA)
+# Strictly isolated from production:
+#   - Separate Compose project: acya-staging
+#   - Separate Docker network:  acya-staging-network
+#   - Separate persistent volumes (prefixed acya_staging_)
+#   - Separate staging PostgreSQL instance (elance-staging-postgres, NOT exposed to host)
+#   - Separate staging secrets (.env.staging — never reuses production secrets)
+#   - Outbound customer/supplier email, TEJ e-invoicing, n8n, and FCM push DISABLED
+#   - Bound strictly to 127.0.0.1 (18080 API, 15000 UI) — zero public / search-engine exposure
+
+name: acya-staging
+
+services:
+  staging-postgres:
+    image: postgres:15-alpine
+    container_name: elance-staging-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${STAGING_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${STAGING_POSTGRES_PASSWORD:?STAGING_POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${STAGING_POSTGRES_DB:-wood-app-staging-db}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - acya_staging_postgres_data:/var/lib/postgresql/data
+    mem_limit: 1024m
+    cpus: 1.0
+    networks:
+      - acya-staging-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${STAGING_POSTGRES_USER:-postgres} -d ${STAGING_POSTGRES_DB:-wood-app-staging-db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  staging-api:
+    image: acya-elance-staging-api:89d253a9
+    build:
+      context: ./wood-app.api
+      dockerfile: Dockerfile
+    container_name: elance-staging-api
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Staging
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__WoodAppContextConnection=Host=staging-postgres;Port=5432;Database=${STAGING_POSTGRES_DB:-wood-app-staging-db};Username=${STAGING_POSTGRES_USER:-postgres};Password=${STAGING_POSTGRES_PASSWORD};
+      - ConnectionStrings__MasterConnection=Host=staging-postgres;Port=5432;Database=${STAGING_POSTGRES_DB:-wood-app-staging-db};Username=${STAGING_POSTGRES_USER:-postgres};Password=${STAGING_POSTGRES_PASSWORD};
+      - MultiTenancy__Enabled=true
+      - TokenKey=${STAGING_JWT_SECRET:?STAGING_JWT_SECRET is required}
+      - JWTSettings__securityKey=${STAGING_JWT_SECRET:?STAGING_JWT_SECRET is required}
+      - JWTSettings__ValidAudience=http://127.0.0.1:15000
+      - JWTSettings__ValidIssuer=http://127.0.0.1:18080/api/
+      - AllowedOrigins=http://127.0.0.1:15000;http://localhost:15000;http://socobois.localhost:15000
+      # External outbound side effects strictly disabled in staging
+      - SmtpSettings__Server=127.0.0.1
+      - SmtpSettings__Port=1025
+      - SmtpSettings__SenderName=ACYA Staging (Disabled)
+      - SmtpSettings__SenderEmail=noreply-staging@invalid.local
+      - SmtpSettings__Username=
+      - SmtpSettings__Password=
+      - SmtpSettings__EnableSsl=false
+      - Tej__Username=
+      - Tej__Password=
+      - Tej__ProxyUrl=
+      - N8nEmailService__BaseUrl=http://127.0.0.1:1
+      - N8nEmailService__ApiKey=${STAGING_N8N_DUMMY_KEY:-staging-disabled-key}
+      - AIService__Secret=${STAGING_AI_SECRET:-staging-ai-disabled}
+      - QuoteIntegration__Secret=${STAGING_QUOTE_SECRET:-staging-quote-disabled}
+      - MobileStorage__BasePath=/app/storage/private/mobile
+    ports:
+      - "127.0.0.1:18080:80"
+    sysctls:
+      - net.ipv4.ip_unprivileged_port_start=80
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+      - /app/temp:rw,noexec,nosuid,uid=10001,gid=10001,size=32m
+    mem_limit: 1024m
+    mem_reservation: 256m
+    cpus: 1.5
+    pids_limit: 256
+    volumes:
+      - acya_staging_api_mobile:/app/storage/private/mobile
+      - acya_staging_api_support:/app/storage/private/support
+      - acya_staging_api_dpkeys:/home/appuser/.aspnet/DataProtection-Keys
+    depends_on:
+      staging-postgres:
+        condition: service_healthy
+    networks:
+      - acya-staging-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/api/ApiHealth/HealthCheck || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  staging-ui:
+    image: acya-elance-staging-ui:89d253a9
+    build:
+      context: ./elance-app.ui
+      dockerfile: Dockerfile
+      args:
+        - NEXT_PUBLIC_API_URL=http://127.0.0.1:18080/api/
+    container_name: elance-staging-ui
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_URL=http://127.0.0.1:18080/api/
+    ports:
+      - "127.0.0.1:15000:3000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /app/.next/cache:rw,noexec,nosuid,uid=1000,gid=1000,size=128m
+      - /app/.next/server/route-cache:rw,noexec,nosuid,uid=1000,gid=1000,size=64m
+    mem_limit: 512m
+    mem_reservation: 128m
+    cpus: 1.0
+    pids_limit: 128
+    depends_on:
+      staging-api:
+        condition: service_healthy
+    networks:
+      - acya-staging-network
+
+networks:
+  acya-staging-network:
+    name: acya-staging-network
+    driver: bridge
+
+volumes:
+  acya_staging_postgres_data:
+    name: acya_staging_postgres_data
+  acya_staging_api_dpkeys:
+    name: acya_staging_api_dpkeys
+  acya_staging_api_mobile:
+    name: acya_staging_api_mobile
+  acya_staging_api_support:
+    name: acya_staging_api_support

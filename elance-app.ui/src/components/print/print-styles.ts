@@ -3808,3 +3808,486 @@ export function getRegisteredInventoryPrintStyles(): string {
     }
   `;
 }
+
+export function getProductionOrderPrintStyles(reference?: string): string {
+  const safeRef = (reference || '').replace(/["\\]/g, '').slice(0, 60);
+  const leftFooterContent = safeRef
+    ? `"ORDRE DE FABRICATION — ${safeRef}"`
+    : '"ORDRE DE FABRICATION"';
+
+  return `
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&display=swap');
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 10mm 10mm 14mm 10mm;
+      @bottom-left {
+        content: ${leftFooterContent};
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 6.5pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " / " counter(pages);
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 6.5pt;
+        font-weight: 600;
+        color: #334155;
+      }
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #fff !important;
+      color: #0f172a;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+      font-size: 8pt;
+      line-height: 1.35;
+    }
+
+    .print-container.production-order-print-page {
+      width: 100%;
+      max-width: 190mm;
+      margin: 0 auto;
+      background: #fff !important;
+      color: #0f172a;
+    }
+
+    .po-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    }
+
+    .po-bold { font-weight: 700; }
+    .po-small { font-size: 7.2pt; }
+    .po-muted-small { font-size: 6.6pt; color: #64748b; margin-top: 0.6mm; }
+    .po-text-right { text-align: right; }
+    .po-text-center { text-align: center; }
+
+    /* 1. Header */
+    .po-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 6mm;
+      padding-bottom: 4mm;
+      margin-bottom: 4mm;
+      border-bottom: 2px solid #0f172a;
+    }
+
+    .po-company-block {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .po-brand-row {
+      display: flex;
+      align-items: center;
+      gap: 3mm;
+      margin-bottom: 1.5mm;
+    }
+
+    .po-company-logo {
+      max-height: 13mm;
+      max-width: 32mm;
+      object-fit: contain;
+    }
+
+    .po-logo-emblem {
+      width: 11mm;
+      height: 11mm;
+      border-radius: 3mm;
+      background: #0f172a;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      font-size: 10pt;
+      letter-spacing: 0.5px;
+      flex-shrink: 0;
+    }
+
+    .po-company-name {
+      font-family: 'Outfit', sans-serif;
+      font-size: 12.5pt;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.15;
+    }
+
+    .po-company-meta {
+      font-size: 7pt;
+      color: #334155;
+      line-height: 1.3;
+    }
+
+    .po-doc-identity {
+      text-align: right;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 2.5mm 3.5mm;
+      background: #f8fafc;
+      min-width: 64mm;
+    }
+
+    .po-doc-kicker {
+      font-size: 6.5pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #64748b;
+    }
+
+    .po-doc-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 11.5pt;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: 0.3px;
+      margin-top: 0.5mm;
+    }
+
+    .po-doc-ref {
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: #1e3a8a;
+      margin-top: 1mm;
+    }
+
+    .po-doc-status-wrap {
+      margin-top: 1.5mm;
+    }
+
+    .po-status-badge {
+      display: inline-block;
+      padding: 0.7mm 2.2mm;
+      border-radius: 999px;
+      font-size: 6.8pt;
+      font-weight: 700;
+      border: 1px solid #cbd5e1;
+    }
+
+    .po-badge-planned { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
+    .po-badge-inprogress { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .po-badge-completed { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .po-badge-validated { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .po-badge-cancelled { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+
+    .po-doc-date {
+      font-size: 6.5pt;
+      color: #64748b;
+      margin-top: 1.5mm;
+    }
+
+    /* Sections */
+    .po-section {
+      margin-bottom: 4mm;
+    }
+
+    .po-section-title {
+      font-size: 7.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #1e3a8a;
+      margin-bottom: 2mm;
+      padding-bottom: 1mm;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    /* 2. Order Info Grid */
+    .po-order-info-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 3mm;
+      background: #ffffff;
+    }
+
+    .po-info-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2.5mm 3.5mm;
+    }
+
+    .po-info-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5mm;
+    }
+
+    .po-info-span-2 {
+      grid-column: span 2;
+    }
+
+    .po-info-label {
+      font-size: 6.3pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #64748b;
+      letter-spacing: 0.2px;
+    }
+
+    .po-info-value {
+      font-size: 8pt;
+      color: #0f172a;
+    }
+
+    /* 3. Progress */
+    .po-progress-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 2.5mm 3mm;
+      background: #f8fafc;
+    }
+
+    .po-progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.5mm;
+    }
+
+    .po-progress-subtitle {
+      font-size: 7pt;
+      color: #475569;
+      margin-top: 0.5mm;
+    }
+
+    .po-progress-pct {
+      font-size: 11pt;
+      font-weight: 800;
+      color: #0f172a;
+    }
+
+    .po-progress-track {
+      width: 100%;
+      height: 3mm;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .po-progress-fill {
+      height: 100%;
+      background: #1e3a8a;
+      border-radius: 999px;
+    }
+
+    /* Tables */
+    .po-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 7.4pt;
+    }
+
+    .po-table thead {
+      display: table-header-group;
+    }
+
+    .po-table th {
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 6.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      text-align: left;
+      padding: 1.8mm 2mm;
+      border: 1px solid #0f172a;
+    }
+
+    .po-table th.po-text-right { text-align: right; }
+    .po-table th.po-text-center { text-align: center; }
+
+    .po-table td {
+      padding: 1.8mm 2mm;
+      border: 1px solid #cbd5e1;
+      vertical-align: top;
+      color: #0f172a;
+    }
+
+    .po-table tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+
+    .po-step-badge {
+      display: inline-block;
+      padding: 0.5mm 1.8mm;
+      border-radius: 3px;
+      font-size: 6.5pt;
+      font-weight: 700;
+      border: 1px solid #cbd5e1;
+      white-space: nowrap;
+    }
+
+    .po-step-planned { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+    .po-step-inprogress { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .po-step-completed { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .po-step-cancelled { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+
+    .po-empty-box {
+      border: 1px dashed #cbd5e1;
+      border-radius: 4px;
+      padding: 3mm;
+      text-align: center;
+      font-size: 7.4pt;
+      font-style: italic;
+      color: #64748b;
+      background: #f8fafc;
+    }
+
+    /* Financial Summary */
+    .po-cost-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2.5mm;
+    }
+
+    .po-cost-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 2.5mm;
+      background: #f8fafc;
+    }
+
+    .po-cost-highlight {
+      background: #0f172a;
+      border-color: #0f172a;
+      color: #ffffff;
+    }
+
+    .po-cost-label {
+      font-size: 6.4pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+
+    .po-cost-highlight .po-cost-label {
+      color: #cbd5e1;
+    }
+
+    .po-cost-value {
+      font-size: 9.5pt;
+      font-weight: 800;
+      color: #0f172a;
+      margin-top: 0.8mm;
+    }
+
+    .po-cost-highlight .po-cost-value {
+      color: #fbbf24;
+    }
+
+    .po-cost-sub {
+      font-size: 6.2pt;
+      color: #64748b;
+      margin-top: 0.6mm;
+    }
+
+    .po-cost-highlight .po-cost-sub {
+      color: #e2e8f0;
+    }
+
+    /* Notes */
+    .po-notes-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 2.5mm 3mm;
+      background: #fffbeb;
+    }
+
+    .po-notes-content {
+      font-size: 7.5pt;
+      color: #334155;
+      white-space: pre-wrap;
+      line-height: 1.4;
+    }
+
+    /* Signatures */
+    .po-signatures {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4mm;
+      margin-top: 5mm;
+    }
+
+    .po-sig-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 2.5mm;
+      background: #f8fafc;
+      text-align: center;
+      min-height: 22mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .po-sig-title {
+      font-size: 6.8pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #0f172a;
+    }
+
+    .po-sig-space {
+      flex: 1;
+      min-height: 10mm;
+    }
+
+    .po-sig-caption {
+      font-size: 6pt;
+      color: #64748b;
+      border-top: 1px dashed #cbd5e1;
+      padding-top: 1mm;
+    }
+
+    /* Footer */
+    .po-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid #cbd5e1;
+      padding-top: 2mm;
+      margin-top: 4mm;
+      font-size: 6.5pt;
+      color: #64748b;
+    }
+
+    .po-avoid-break {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    @media print {
+      body {
+        margin: 0;
+        padding: 0;
+        background: #fff !important;
+      }
+      .print-container.production-order-print-page {
+        max-width: none !important;
+        width: 100% !important;
+        padding: 0 !important;
+      }
+      thead {
+        display: table-header-group !important;
+      }
+      tr,
+      .po-avoid-break {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+    }
+  `;
+}

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/use-auth-store';
 import {
   useCaisseBalance,
@@ -25,6 +26,7 @@ import { InstrumentsTable } from '@/components/dashboard/instruments-table';
 import { PaymentDeepSearchCard } from '@/components/dashboard/payment-deep-search-card';
 import { CustomerRecouvrementDialog } from '@/components/customers/customer-recouvrement-dialog';
 import { PrintVariantDialog } from '@/components/print/print-trigger-button';
+import { CustomerSingleBatchConversionModal } from '@/components/sales/customer-single-batch-conversion-modal';
 
 // UI components from shadcn library
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -101,6 +103,7 @@ import { cn } from '@/lib/utils';
 
 export function DashboardContent() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { hasAnyPermission, hasPermission, isAdmin } = usePermissionGuard();
   
   // NOTE: Auth store hook to fetch current logged-in user profile, role, and sales site context.
@@ -114,6 +117,7 @@ export function DashboardContent() {
   // Caisse action state: ENTREE or SORTIE movement dialog
   const [movementModalType, setMovementModalType] = React.useState<'ENTREE' | 'SORTIE' | null>(null);
   const [printedRemise, setPrintedRemise] = React.useState<any | null>(null);
+  const [isCustomerInvoiceModalOpen, setIsCustomerInvoiceModalOpen] = React.useState(false);
   
   // Form states for adding cash movements
   const [movementAmount, setMovementAmount] = React.useState<string>('');
@@ -541,7 +545,7 @@ export function DashboardContent() {
                 toast.error("Vous n'avez pas la permission de créer des factures.");
                 return;
               }
-              router.push('/sales/customer-invoice-modal');
+              setIsCustomerInvoiceModalOpen(true);
             }}
             className={cn(
               "h-12 rounded-xl border-corp-blue-100 text-corp-blue-600 hover:bg-corp-blue-50 font-bold",
@@ -1445,6 +1449,16 @@ export function DashboardContent() {
           )}
         </DialogContent>
       </Dialog>
+      {/* ── CUSTOMER INVOICING MODAL (reuses Sales workflow) ── */}
+      <CustomerSingleBatchConversionModal
+        isOpen={isCustomerInvoiceModalOpen}
+        onClose={() => setIsCustomerInvoiceModalOpen(false)}
+        onSuccess={() => {
+          queryClient.invalidateQueries({ queryKey: ['documents'] });
+          queryClient.invalidateQueries({ queryKey: ['invoiceable-bls'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard-payments'] });
+        }}
+      />
     </div>
   );
 }

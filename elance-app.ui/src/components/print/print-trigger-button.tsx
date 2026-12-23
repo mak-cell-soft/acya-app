@@ -50,10 +50,12 @@ import { CustomerReportStandard } from './customer-report-standard';
 import { CustomersListStandard } from './customers-list-standard';
 import { SupplierReportStandard } from './supplier-report-standard';
 import { SuppliersListStandard } from './suppliers-list-standard';
-import { getCustomerReportPrintStyles, getArticlesInventoryPrintStyles, getRegisteredInventoryPrintStyles } from './print-styles';
+import { getCustomerReportPrintStyles, getArticlesInventoryPrintStyles, getRegisteredInventoryPrintStyles, getProductionOrderPrintStyles } from './print-styles';
 import { ArticlesInventoryStandard, ArticlesFilterInfo } from './articles-inventory-standard';
 import { RegisteredInventoryStandard } from './registered-inventory-standard';
+import { ProductionOrderStandard } from './production-order-standard';
 import { Article } from '@/types/article';
+import { ProductionOrder } from '@/types/production';
 import { PurchasedMerchandise } from '@/services/components/deep-search.service';
 
 interface PrintVariantDialogProps {
@@ -100,7 +102,8 @@ interface PrintVariantDialogProps {
   articlesList?: Article[] | null;
   articlesStockMap?: Map<number, { total: number; breakdown: { siteName: string; quantity: number; unit: string }[] }>;
   articlesFilterInfo?: ArticlesFilterInfo;
-  docType: 'bl' | 'quote' | 'invoice' | 'purchase' | 'purchase-order' | 'purchase-receipt' | 'purchase-invoice' | 'purchase-return' | 'transfer' | 'leave' | 'advance' | 'payslip' | 'customer-statement' | 'supplier-statement' | 'document-list' | 'bank-statement' | 'caisse-remise' | 'supplier-payment' | 'bordereau-versement' | 'supplier-payments-list' | 'stock-inventory' | 'customer-report' | 'customers-list' | 'suppliers-list' | 'supplier-report' | 'articles-inventory' | 'inventory' | 'registered-inventory' | null | undefined;
+  productionOrder?: ProductionOrder | null;
+  docType: 'bl' | 'quote' | 'invoice' | 'purchase' | 'purchase-order' | 'purchase-receipt' | 'purchase-invoice' | 'purchase-return' | 'transfer' | 'leave' | 'advance' | 'payslip' | 'customer-statement' | 'supplier-statement' | 'document-list' | 'bank-statement' | 'caisse-remise' | 'supplier-payment' | 'bordereau-versement' | 'supplier-payments-list' | 'stock-inventory' | 'customer-report' | 'customers-list' | 'suppliers-list' | 'supplier-report' | 'articles-inventory' | 'inventory' | 'registered-inventory' | 'production-order' | null | undefined;
 }
 
 export function PrintVariantDialog({
@@ -147,16 +150,17 @@ export function PrintVariantDialog({
   articlesList,
   articlesStockMap,
   articlesFilterInfo,
+  productionOrder,
   docType,
 }: PrintVariantDialogProps) {
   const { data: enterprise, isLoading } = useEnterprise();
   const { data: printLocale } = usePrintLocale();
   const [printing, setPrinting] = useState(false);
 
-  // Auto-trigger print for single-variant HR documents, statements, caisse-remise, supplier-payment, bordereau-versement, payslip, supplier-payments-list, stock-inventory, customer/supplier reports & lists, articles inventory, and registered physical inventory as soon as enterprise settings load
+  // Auto-trigger print for single-variant HR documents, statements, caisse-remise, supplier-payment, bordereau-versement, payslip, supplier-payments-list, stock-inventory, customer/supplier reports & lists, articles inventory, registered physical inventory, and production orders as soon as enterprise settings load
   React.useEffect(() => {
     if (isOpen && enterprise && !isLoading && !printing && 
-       (docType === 'leave' || docType === 'advance' || docType === 'payslip' || docType === 'customer-statement' || docType === 'supplier-statement' || docType === 'document-list' || docType === 'caisse-remise' || docType === 'supplier-payment' || docType === 'bordereau-versement' || docType === 'supplier-payments-list' || docType === 'stock-inventory' || docType === 'customer-report' || docType === 'customers-list' || docType === 'suppliers-list' || docType === 'supplier-report' || docType === 'articles-inventory' || docType === 'inventory' || docType === 'registered-inventory')) {
+       (docType === 'leave' || docType === 'advance' || docType === 'payslip' || docType === 'customer-statement' || docType === 'supplier-statement' || docType === 'document-list' || docType === 'caisse-remise' || docType === 'supplier-payment' || docType === 'bordereau-versement' || docType === 'supplier-payments-list' || docType === 'stock-inventory' || docType === 'customer-report' || docType === 'customers-list' || docType === 'suppliers-list' || docType === 'supplier-report' || docType === 'articles-inventory' || docType === 'inventory' || docType === 'registered-inventory' || docType === 'production-order')) {
       handlePrint('standard');
     }
   }, [isOpen, enterprise, isLoading, docType]);
@@ -182,6 +186,7 @@ export function PrintVariantDialog({
     docType !== 'articles-inventory' &&
     docType !== 'inventory' &&
     docType !== 'registered-inventory' &&
+    docType !== 'production-order' &&
     (!document || !docType)
   ) return null;
   if (docType === 'transfer' && !transfer) return null;
@@ -201,6 +206,7 @@ export function PrintVariantDialog({
   if (docType === 'supplier-report' && !supplierReportData?.supplier) return null;
   if (docType === 'suppliers-list' && !suppliersList) return null;
   if (docType === 'articles-inventory' && !articlesList) return null;
+  if (docType === 'production-order' && !productionOrder) return null;
 
   /**
    * Executes the print flow by generating markup, injecting it into a hidden iframe,
@@ -485,6 +491,16 @@ export function PrintVariantDialog({
             printLocale={printLocale}
           />
         );
+      } else if (docType === 'production-order' && productionOrder) {
+        printDocNumber = productionOrder.reference || `OF-${productionOrder.id}`;
+        styleCss = getProductionOrderPrintStyles(printDocNumber);
+        contentHtml = renderToStaticMarkup(
+          <ProductionOrderStandard
+            order={productionOrder}
+            enterprise={enterprise}
+            generatedAt={new Date()}
+          />
+        );
       }
 
       // 2. Create a temporary hidden iframe to isolate print styles from the main Next.js layout
@@ -502,13 +518,19 @@ export function PrintVariantDialog({
         throw new Error("Could not access iframe document context.");
       }
 
+      const safeTitle = (printDocNumber || 'Document')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
       // 3. Write HTML document structure, injecting print CSS stylesheets in head
       doc.open();
       doc.write(`
         <!DOCTYPE html>
         <html>
           <head>
-            <title>Imprimer - ${printDocNumber || 'Document'}</title>
+            <title>Imprimer - ${safeTitle}</title>
             <style>${styleCss}</style>
           </head>
           <body>
@@ -556,7 +578,8 @@ export function PrintVariantDialog({
     docType === 'articles-inventory' ||
     docType === 'stock-inventory' ||
     docType === 'inventory' ||
-    docType === 'registered-inventory';
+    docType === 'registered-inventory' ||
+    docType === 'production-order';
 
   if (isAutoPrint) {
     return null;

@@ -20,6 +20,8 @@ import {
   Trash2,
   AlertTriangle,
   AlertCircle,
+  Printer,
+  Loader2,
 } from 'lucide-react';
 import {
   useStartProductionOrder,
@@ -36,9 +38,11 @@ import { motion } from 'framer-motion';
 
 interface OverviewTabProps {
   order: ProductionOrder;
+  onPrint?: () => void;
+  isPrinting?: boolean;
 }
 
-export function OverviewTab({ order }: OverviewTabProps) {
+export function OverviewTab({ order, onPrint, isPrinting = false }: OverviewTabProps) {
   const { user } = useAuthStore();
   const isAdmin = user?.role === 'Admin' || user?.role === 'SuperAdmin' || user?.role === '20' || user?.role === '10';
 
@@ -181,6 +185,24 @@ export function OverviewTab({ order }: OverviewTabProps) {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-3 flex-wrap">
+            {onPrint && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onPrint}
+                disabled={isPrinting}
+                className="bg-white/10 hover:bg-white/20 text-white border-white/25 hover:border-white/40 text-xs font-bold gap-2 h-10 px-4 transition-all active:scale-95"
+                title="Imprimer l'ordre de fabrication"
+              >
+                {isPrinting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Printer className="w-4 h-4 text-amber-300" />
+                )}
+                Imprimer
+              </Button>
+            )}
+
             {order.status === 'Planned' && (
               <Button
                 onClick={handleStart}

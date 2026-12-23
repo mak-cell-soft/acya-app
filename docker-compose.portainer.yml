@@ -1,0 +1,30 @@
+# ============================================================
+# Portainer CE – Docker Visualisation & Management (ACYA)
+# Isolated service. Does NOT modify existing ACYA stack.
+# Run: sudo docker compose -f docker-compose.portainer.yml up -d
+# ============================================================
+
+services:
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: portainer
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  portainer_data:
+    name: portainer_data

@@ -17,6 +17,8 @@ import {
   X,
   AlertTriangle,
   Users,
+  Printer,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,7 +41,9 @@ import { useArticles } from '@/hooks/use-articles';
 import { usePersons } from '@/hooks/use-team';
 import { useAuthStore } from '@/store/use-auth-store';
 import { PrerequisiteBanner } from '@/components/guidance/prerequisite-banner';
-import { ProductionStatus } from '@/types/production';
+import { PrintVariantDialog } from '@/components/print/print-trigger-button';
+import { productionService } from '@/services/production/production.service';
+import { ProductionOrder, ProductionStatus } from '@/types/production';
 
 const TABS = [
   { id: 0, label: 'Vue d’ensemble', icon: Factory },
@@ -94,6 +98,8 @@ export default function ProductionPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProductionStatus | undefined>(undefined);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [orderToPrint, setOrderToPrint] = useState<ProductionOrder | null>(null);
+  const [printingOrderId, setPrintingOrderId] = useState<number | null>(null);
 
   // Fetch production orders only if module is enabled and user has read permission
   const { data: orders = [], isLoading: isListLoading } = useProductionOrdersList(
@@ -116,6 +122,23 @@ export default function ProductionPage() {
   const { data: selectedDetail, isLoading: isDetailLoading } = useProductionOrderDetail(
     isManagingProduction && canRead ? (effectiveId ?? undefined) : undefined
   );
+
+  const handlePrintOrder = async (ord: ProductionOrder) => {
+    setPrintingOrderId(ord.id);
+    try {
+      if (selectedDetail && selectedDetail.id === ord.id) {
+        setOrderToPrint(selectedDetail);
+        return;
+      }
+      const freshOrder = await productionService.getOrderById(ord.id);
+      setOrderToPrint(freshOrder);
+    } catch {
+      // Fallback to persisted list item if detail fetch fails
+      setOrderToPrint(ord);
+    } finally {
+      setPrintingOrderId(null);
+    }
+  };
 
   // Module enablement guard
   if (!isManagingProduction) {
@@ -358,15 +381,35 @@ export default function ProductionPage() {
                         {ord.description || 'Ordre de transformation'}
                       </p>
 
-                      <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100">
-                        <span className="flex items-center gap-1 text-slate-500 truncate max-w-[150px]">
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100 gap-2">
+                        <span className="flex items-center gap-1 text-slate-500 truncate max-w-[140px]">
                           <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
                           {ord.salesSiteName || `Dépôt #${ord.salesSiteId}`}
                         </span>
 
-                        <span className="font-mono font-bold text-slate-800">
-                          {(ord.totalProductionCost ?? 0).toFixed(3)} TND
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-bold text-slate-800">
+                            {(ord.totalProductionCost ?? 0).toFixed(3)} TND
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handlePrintOrder(ord);
+                            }}
+                            disabled={printingOrderId === ord.id}
+                            aria-label={`Imprimer ${ord.reference}`}
+                            title={`Imprimer l'ordre ${ord.reference}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 hover:border-corp-blue-400 text-slate-700 hover:text-corp-blue-700 text-[11px] font-semibold transition-colors disabled:opacity-50"
+                          >
+                            {printingOrderId === ord.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Printer className="w-3 h-3" />
+                            )}
+                            Imprimer
+                          </button>
+                        </div>
                       </div>
                     </motion.div>
                   );
@@ -427,7 +470,13 @@ export default function ProductionPage() {
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.2 }}
                   >
-                    {activeTab === 0 && <OverviewTab order={selectedDetail} />}
+                    {activeTab === 0 && (
+                      <OverviewTab
+                        order={selectedDetail}
+                        onPrint={() => void handlePrintOrder(selectedDetail)}
+                        isPrinting={printingOrderId === selectedDetail.id}
+                      />
+                    )}
                     {activeTab === 1 && <StepsTab order={selectedDetail} />}
                     {activeTab === 2 && <MaterialsTab order={selectedDetail} />}
                     {activeTab === 3 && <CostAnalysisTab order={selectedDetail} />}
@@ -442,6 +491,14 @@ export default function ProductionPage() {
 
       {/* Create Modal */}
       <CreateProductionModal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} />
+
+      {/* Production Order Print Dialog (auto-prints A4 standard layout in isolated iframe) */}
+      <PrintVariantDialog
+        isOpen={Boolean(orderToPrint)}
+        onClose={() => setOrderToPrint(null)}
+        docType="production-order"
+        productionOrder={orderToPrint}
+      />
     </DashboardLayout>
   );
 }
